@@ -509,10 +509,11 @@ window.FoveoCart = (function () {
     Array.prototype.forEach.call(botoes, function (btn) {
       var id = btn.getAttribute("data-id");
       if (produtoEsgotado(id)) {
+        btn.style.display = "none";
         btn.disabled = true;
-        btn.textContent = "Esgotado";
         return;
       }
+      btn.style.display = "";
       var limite = limiteDisponivel(id);
       var noCarrinho = carrinho[id] || 0;
       if (noCarrinho >= limite) {
