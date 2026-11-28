@@ -44,6 +44,10 @@ const COR = {
   cobre: "#c87431",
 };
 
+// PNG 2x (400x146) servido pelo site de produção; só carrega depois que
+// assets/img/email/logo-email.png chegar na main.
+export const LOGO_EMAIL_URL = "https://foveoatelie.com.br/assets/img/email/logo-email.png";
+
 export function primeiroNomeEmail(nome: string): string {
   const parte = nome.trim().split(/\s+/).filter(Boolean)[0] ?? "";
   if (!parte) return "";
@@ -171,7 +175,7 @@ export function htmlEmail(dados: DadosEmail): string {
     escapar(assuntoEmail(dados)) + "</title></head><body style=\"margin:0;padding:0;background:" + COR.fundo + ";\">" +
     "<table role=\"presentation\" width=\"100%\" style=\"background:" + COR.fundo + ";\"><tr><td align=\"center\" style=\"padding:32px 16px;\">" +
     "<table role=\"presentation\" width=\"100%\" style=\"max-width:480px;\">" +
-    "<tr><td style=\"padding:0 0 18px;color:" + COR.cobre + ";font-family:Georgia,'Times New Roman',serif;font-size:28px;font-style:italic;\">Foveō</td></tr>" +
+    "<tr><td style=\"padding:0 0 18px;\"><img src=\"" + LOGO_EMAIL_URL + "\" width=\"200\" height=\"73\" alt=\"Foveō Ateliê\" style=\"display:block;width:200px;height:auto;border:0;outline:none;text-decoration:none;color:" + COR.cobre + ";font-family:Georgia,'Times New Roman',serif;font-size:28px;font-style:italic;\"></td></tr>" +
     "<tr><td style=\"border-top:1px solid " + COR.cobre + ";padding-top:22px;\">" + miolo + "</td></tr>" +
     "<tr><td style=\"padding-top:28px;color:" + COR.baço + ";font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;\">Foveō Ateliê<br>contato@foveoatelie.com.br</td></tr>" +
     "</table></td></tr></table></body></html>";
