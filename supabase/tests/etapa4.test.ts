@@ -443,6 +443,8 @@ test("e-mail usa a paleta, o rastreio, e não sai sem SMTP", () => {
   assert.match(html, /#ede6d9/);
   assert.match(html, /#c87431/);
   assert.match(html, /Foveō/);
+  assert.match(html, /<img src="https:\/\/foveoatelie\.com\.br\/assets\/img\/email\/logo-email\.png"[^>]*alt="Foveō Ateliê"/);
+  assert.doesNotMatch(html, /\.svg/);
   assert.match(html, /AA123456789BR/);
   assert.match(html, /correios\.com\.br/);
   assert.doesNotMatch(html, /Rua da Cliente/);
