@@ -69,6 +69,11 @@ import {
   validarPeriodoFeedback,
   listarLinhasEstoque,
   listarMovimentos,
+  listarParaEmbalar,
+  listarPedidosParaEmbalar,
+  marcarEmbalado,
+  rotuloHistorico,
+  velasParaEmbalarPorProduto,
   listarProdutos,
   dispararAvisos,
   resolverAviso,
@@ -95,7 +100,7 @@ import {
   validarMotivo,
   validarPeriodo,
 } from "./painel.mjs";
-import { mioloAvisos, mioloClientes, mioloEstoque, mioloInicio, mioloRespostas, paginaAvisos, paginaClientes, paginaEstoque, paginaInicio, paginaRespostas } from "./telas.mjs";
+import { mioloAvisos, mioloClientes, mioloEmbalar, mioloEstoque, mioloInicio, mioloRespostas, paginaAvisos, paginaClientes, paginaEmbalar, paginaEstoque, paginaInicio, paginaRespostas } from "./telas.mjs";
 
 const config = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
 const app = document.querySelector("#app");
@@ -121,6 +126,14 @@ let cargaInicio = 0;
 let cargaEstoque = 0;
 let cargaClientes = 0;
 let cargaAvisos = 0;
+let cargaEmbalar = 0;
+let embalarTipo = "carregando";
+let embalarMensagem = "";
+let embalarLinhas = [];
+let embalarSalvandoId = "";
+let embalarAviso = "";
+let embalarNota = "";
+let embalarParaEstoque = null;
 let pedidosInicio = [];
 let velasBrutas = [];
 let inicioTipo = "carregando";
@@ -296,6 +309,7 @@ function iconeSvg(paths, viewBox = "0 0 24 24") {
 
 const ICONES = {
   inicio: ["M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"],
+  embalar: ["M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z", "M4 8.5 12 13l8-4.5", "M12 13v7", "M8 6.3l8 4.5"],
   pedidos: ["M7 4h10a1 1 0 0 1 1 1v15l-3.5-2-3.5 2-3.5-2L4 20V5a1 1 0 0 1 1-1z", "M8 9h8", "M8 13h6"],
   estoque: ["M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5z", "M12 12v8", "M3.5 8.5 12 12l8.5-3.5"],
   clientes: ["M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M5 20a7 7 0 0 1 14 0"],
@@ -404,6 +418,7 @@ function casca() {
   const itens = [
     ["/", "Início", "inicio"],
     ["/pedidos", "Pedidos", "pedidos"],
+    ["/embalar", "Embalar", "embalar"],
     ["/estoque", "Estoque", "estoque"],
     ["/clientes", "Clientes", "clientes"],
     ["/avisos", "Avisos", "avisos"],
@@ -411,7 +426,7 @@ function casca() {
   ].map(([href, nome, chave]) => {
     const a = el("a", {
       href,
-      "aria-label": nome,
+      "aria-label": chave === "embalar" ? "Para embalar" : nome,
     }, [
       iconeSvg(ICONES[chave]),
       el("span", { class: "nav-rotulo", text: nome }),
@@ -744,7 +759,7 @@ function painelDetalhe(pedido) {
     ? historicoAberto.map((h) => {
       const quando = formatarData(h.created_at);
       return el("li", {}, [
-        el("span", { class: "hist-status", text: rotuloStatus(h.status) }),
+        el("span", { class: "hist-status", text: rotuloHistorico(h) }),
         el("time", { text: quando ? quando.texto : "—" }),
         el("span", { class: "hist-origem", text: rotuloOrigem(h.origem) }),
       ]);
@@ -1183,6 +1198,7 @@ function pintarRegiao() {
   if (caminho === "/pedidos") renderPedidos();
   else if (caminho === "/") pintarRegiaoInicio();
   else if (caminho === "/estoque") pintarRegiaoEstoque();
+  else if (caminho === "/embalar") pintarRegiaoEmbalar();
   else if (caminho === "/clientes") pintarRegiaoClientes();
   else if (caminho === "/avisos") pintarRegiaoAvisos();
 }
@@ -1287,6 +1303,31 @@ function pintarRegiaoInicio() {
   const estado = estadoInicio();
   estado.largura = larguraDoGrafico(regiao);
   regiao.replaceChildren(mioloInicio(estado));
+}
+
+function estadoEmbalar() {
+  return {
+    tipo: embalarTipo,
+    mensagem: embalarMensagem,
+    linhas: listarParaEmbalar(embalarLinhas, filtros.mostrarTestes),
+    mostrarTestes: filtros.mostrarTestes,
+    salvandoId: embalarSalvandoId,
+    aviso: embalarAviso,
+    nota: embalarNota,
+    agora: new Date(),
+  };
+}
+
+function pintarRegiaoEmbalar() {
+  const regiao = document.getElementById("regiao-embalar");
+  if (!regiao) return;
+  const ativo = document.activeElement;
+  const marca = ativo && ativo.getAttribute ? ativo.getAttribute("data-toggle-testes") : null;
+  regiao.replaceChildren(mioloEmbalar(estadoEmbalar()));
+  if (marca) {
+    const botao = regiao.querySelector("[data-toggle-testes]");
+    if (botao) botao.focus();
+  }
 }
 
 function estadoEstoque() {
@@ -1432,6 +1473,7 @@ async function carregarEstoque() {
   estoqueTipo = "carregando";
   let produtos = await listarProdutos(config, sessao.access_token, fetch);
   let linhas = await listarLinhasEstoque(config, sessao.access_token, fetch);
+  let paraEmbalar = await listarPedidosParaEmbalar(config, sessao.access_token, fetch);
   if (id !== cargaEstoque || caminhoAgora() !== "/estoque") return;
   const algum401 = [produtos, linhas].find((item) => item.status === 401 && !(item.body && item.body.code === "42501"));
   if (algum401) {
@@ -1440,6 +1482,7 @@ async function carregarEstoque() {
     if (seguiu === "renovou") {
       produtos = await listarProdutos(config, sessao.access_token, fetch);
       linhas = await listarLinhasEstoque(config, sessao.access_token, fetch);
+      paraEmbalar = await listarPedidosParaEmbalar(config, sessao.access_token, fetch);
       if (id !== cargaEstoque || caminhoAgora() !== "/estoque") return;
     }
   }
@@ -1454,10 +1497,61 @@ async function carregarEstoque() {
     if (alerta) alerta.focus();
     return;
   }
-  velasBrutas = juntarEstoque(produtos.linhas, linhas.linhas);
+  embalarParaEstoque = paraEmbalar.ok ? velasParaEmbalarPorProduto(paraEmbalar.linhas) : null;
+  velasBrutas = juntarEstoque(produtos.linhas, linhas.linhas, embalarParaEstoque);
   if (velaAbertaId && !velasBrutas.some((vela) => vela.id === velaAbertaId)) velaAbertaId = "";
   estoqueTipo = "pronto";
   pintarRegiaoEstoque();
+}
+
+async function carregarEmbalar() {
+  const id = ++cargaEmbalar;
+  embalarTipo = "carregando";
+  let resposta = await listarPedidosParaEmbalar(config, sessao.access_token, fetch);
+  if (id !== cargaEmbalar || caminhoAgora() !== "/embalar") return;
+  if (resposta.status === 401 && !(resposta.body && resposta.body.code === "42501")) {
+    const seguiu = await renovarSePreciso(resposta);
+    if (seguiu === "saiu" || id !== cargaEmbalar || caminhoAgora() !== "/embalar") return;
+    if (seguiu === "renovou") {
+      resposta = await listarPedidosParaEmbalar(config, sessao.access_token, fetch);
+      if (id !== cargaEmbalar || caminhoAgora() !== "/embalar") return;
+    }
+  }
+  if (!resposta.ok) {
+    embalarTipo = "erro";
+    embalarMensagem = resposta.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeLeitura(resposta.status, resposta.body, "dos pedidos para embalar");
+    pintarRegiaoEmbalar();
+    const alerta = document.querySelector("#regiao-embalar [role=alert]");
+    if (alerta) alerta.focus();
+    return;
+  }
+  embalarLinhas = resposta.linhas;
+  embalarTipo = "pronto";
+  pintarRegiaoEmbalar();
+}
+
+async function embalarPedido(pedidoId) {
+  if (!pedidoId || embalarSalvandoId) return;
+  const pedido = embalarLinhas.find((p) => p.id === pedidoId);
+  embalarSalvandoId = pedidoId;
+  embalarAviso = "";
+  embalarNota = "";
+  pintarRegiaoEmbalar();
+  const resultado = await marcarEmbalado(config, sessao.access_token, pedidoId, fetch);
+  embalarSalvandoId = "";
+  if (caminhoAgora() !== "/embalar") return;
+  if (!resultado.ok) {
+    embalarAviso = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeAcao(resultado.body, "Não foi possível marcar como embalado.");
+    pintarRegiaoEmbalar();
+    return;
+  }
+  embalarLinhas = embalarLinhas.filter((p) => p.id !== pedidoId);
+  embalarNota = "Pedido " + (pedido && pedido.codigo ? pedido.codigo + " " : "") + "marcado como embalado.";
+  pintarRegiaoEmbalar();
 }
 
 async function carregarClientes() {
@@ -1952,6 +2046,21 @@ function pintar() {
     return;
   }
 
+  if (caminho === "/embalar") {
+    filtros.mostrarTestes = lerMostrarTestes(localStorage);
+    const regiao = document.getElementById("regiao-embalar");
+    if (!regiao || mudou) {
+      limparSobrepostos();
+      embalarTipo = "carregando";
+      embalarAviso = "";
+      embalarNota = "";
+      embalarSalvandoId = "";
+      pintarConteudo(paginaEmbalar(estadoEmbalar()), true);
+      carregarEmbalar();
+    }
+    return;
+  }
+
   if (caminho === "/clientes") {
     const regiao = document.getElementById("regiao-clientes");
     if (!regiao || mudou) {
@@ -2408,6 +2517,12 @@ app.addEventListener("click", (event) => {
       carregarEstoque();
       return;
     }
+    if (qual === "embalar") {
+      embalarTipo = "carregando";
+      pintarRegiaoEmbalar();
+      carregarEmbalar();
+      return;
+    }
     if (qual === "clientes") {
       clientesTipo = "carregando";
       pintarRegiaoClientes();
@@ -2690,8 +2805,14 @@ app.addEventListener("click", (event) => {
     abrirPedido(linha.getAttribute("data-pedido"));
     return;
   }
+  const embalar = event.target.closest("[data-embalar]");
+  if (embalar) {
+    event.preventDefault();
+    embalarPedido(embalar.getAttribute("data-embalar"));
+    return;
+  }
   const vela = event.target.closest("[data-vela]");
-  if (vela && !event.target.closest(".detalhe")) {
+  if (vela && !event.target.closest(".detalhe") && !event.target.closest("a[href]")) {
     event.preventDefault();
     abrirVela(vela.getAttribute("data-vela"));
     return;
@@ -2806,6 +2927,7 @@ app.addEventListener("keydown", (event) => {
     }
   }
   if (event.key !== "Enter" && event.key !== " ") return;
+  if (event.target.closest("a[href]")) return;
   const linha = event.target.closest("[data-pedido], [data-vela], [data-cliente], [data-dia]");
   if (!linha) return;
   event.preventDefault();

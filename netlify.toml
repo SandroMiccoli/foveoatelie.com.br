@@ -18,6 +18,16 @@
   status = 301
 
 [[redirects]]
+  from = "/embalar"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/embalar/"
+  to = "/embalar"
+  status = 301
+
+[[redirects]]
   from = "/estoque"
   to = "/index.html"
   status = 200

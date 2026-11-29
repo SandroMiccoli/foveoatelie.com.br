@@ -55,6 +55,15 @@ import {
   filtrarClientes,
   juntarEstoque,
   listarDias,
+  listarParaEmbalar,
+  listarPedidosParaEmbalar,
+  marcarEmbalado,
+  normalizarMovimento,
+  rotuloEtiquetaEmbalar,
+  rotuloHistorico,
+  tempoDesde,
+  totaisPorVela,
+  velasParaEmbalarPorProduto,
   mesAtualSp,
   pedidoContaVenda,
   periodoMes,
@@ -960,7 +969,7 @@ test("a etapa 5 guarda o token e os avisos fora do anon", async () => {
   assert.match(telas, /Resolver/);
   assert.match(telas, /Nenhum aviso por aqui/);
   assert.doesNotMatch(telas, /Foveo(?!ō)/);
-  assert.match(css, /grid-template-columns:\s*repeat\(6,/);
+  assert.match(css, /grid-template-columns:\s*repeat\(7,/);
   assert.equal(rotuloTipoAviso("estoque_baixo"), "Estoque baixo");
   assert.equal(rotuloTipoAviso("saldo_baixo"), "Saldo do frete");
   const aviso = normalizarAviso({
@@ -1115,7 +1124,7 @@ test("o resumo do feedback conta nota, vela e período", async () => {
   const cssRespostas = await readFile(new URL("../admin/css/admin.css", import.meta.url), "utf8");
   assert.match(cssRespostas, /\.nav-icone\s*\{[^}]*display:\s*block/);
   assert.match(cssRespostas, /\.resposta-dl a/);
-  assert.match(cssRespostas, /grid-template-columns:\s*repeat\(6,/);
+  assert.match(cssRespostas, /grid-template-columns:\s*repeat\(7,/);
 });
 
 test("expirado e recusado no painel também devolvem estoque uma vez", async () => {
@@ -1139,6 +1148,139 @@ test("expirado e recusado no painel também devolvem estoque uma vez", async () 
   assert.match(correcao, /SET reservado = GREATEST\(reservado - qtd, 0\)/);
   assert.match(correcao, /estoque_restaurado_em/);
   assert.doesNotMatch(correcao, /disponivel = disponivel \+/);
+});
+
+function pedidoEmbalar(id, extra) {
+  return normalizarPedido({
+    id,
+    codigo: "26112" + id,
+    created_at: "2026-11-27T15:30:00Z",
+    pago_em: "2026-11-27T15:34:37Z",
+    cliente_nome: "Ana",
+    itens: [{ produto_id: "acolher", nome: "Acolher", qtd: 2 }],
+    entrega_tipo: "envio",
+    status: "pago",
+    teste: false,
+    ...extra,
+  });
+}
+
+test("Para embalar lista só pago ou etiqueta gerada sem embalado_em, sem teste, o mais antigo primeiro", () => {
+  const linhas = [
+    pedidoEmbalar("1", { pago_em: "2026-11-27T18:00:00Z" }),
+    pedidoEmbalar("2", { pago_em: "2026-11-27T10:00:00Z", status: "etiqueta_gerada" }),
+    pedidoEmbalar("3", { embalado_em: "2026-11-27T19:00:00Z" }),
+    pedidoEmbalar("4", { status: "enviado" }),
+    pedidoEmbalar("5", { status: "pronto_retirada", entrega_tipo: "retirada" }),
+    pedidoEmbalar("6", { status: "pendente" }),
+    pedidoEmbalar("7", { teste: true, pago_em: "2026-11-27T09:00:00Z" }),
+  ];
+  assert.deepEqual(listarParaEmbalar(linhas, false).map((p) => p.id), ["2", "1"]);
+  assert.deepEqual(listarParaEmbalar(linhas, true).map((p) => p.id), ["7", "2", "1"]);
+});
+
+test("Para embalar soma as velas por fragrância e por produto", () => {
+  const linhas = [
+    pedidoEmbalar("1", { itens: [{ produto_id: "acolher", nome: "Acolher", qtd: 2 }, { produto_id: "permanecer", nome: "Permanecer", qtd: 1 }] }),
+    pedidoEmbalar("2", { itens: [{ produto_id: "acolher", nome: "Acolher", qtd: 3 }] }),
+    pedidoEmbalar("3", { teste: true, itens: [{ produto_id: "acolher", nome: "Acolher", qtd: 9 }] }),
+  ];
+  const lista = listarParaEmbalar(linhas, false);
+  const totais = totaisPorVela(lista);
+  assert.deepEqual(totais.velas.map((v) => [v.nome, v.qtd]), [["Acolher", 5], ["Permanecer", 1]]);
+  assert.equal(totais.total, 6);
+  assert.deepEqual(velasParaEmbalarPorProduto(linhas), { acolher: 5, permanecer: 1 });
+  const resumo = resumoInicio(linhas, new Date("2026-11-28T12:00:00Z"));
+  assert.equal(resumo.paraEmbalar, 2);
+  assert.equal(resumo.velasParaEmbalar, 6);
+});
+
+test("juntarEstoque leva a quantidade paga aguardando embalagem", () => {
+  const produtos = [{ id: "acolher", nome: "Acolher", ordem: 1 }, { id: "despertar", nome: "Despertar", ordem: 2 }];
+  const linhas = [{ produto_id: "acolher", disponivel: 5, reservado: 1 }, { produto_id: "despertar", disponivel: 2, reservado: 0 }];
+  const velas = juntarEstoque(produtos, linhas, { acolher: 4 });
+  assert.equal(velas[0].paraEmbalar, 4);
+  assert.equal(velas[1].paraEmbalar, 0);
+  assert.equal(juntarEstoque(produtos, linhas)[0].paraEmbalar, null);
+});
+
+test("tempoDesde e etiqueta no card de embalar", () => {
+  const agora = new Date("2026-11-29T12:00:00Z");
+  assert.equal(tempoDesde("2026-11-29T11:59:40Z", agora), "agora");
+  assert.equal(tempoDesde("2026-11-29T11:15:00Z", agora), "há 45 min");
+  assert.equal(tempoDesde("2026-11-29T07:00:00Z", agora), "há 5 h");
+  assert.equal(tempoDesde("2026-11-28T11:00:00Z", agora), "há 1 dia");
+  assert.equal(tempoDesde("2026-11-25T11:00:00Z", agora), "há 4 dias");
+  assert.equal(tempoDesde("", agora), "");
+  assert.equal(rotuloEtiquetaEmbalar(pedidoEmbalar("1")), "Etiqueta não gerada");
+  assert.equal(rotuloEtiquetaEmbalar(pedidoEmbalar("1", { entrega_tipo: "retirada" })), "Sem etiqueta (retirada)");
+  assert.match(rotuloEtiquetaEmbalar(pedidoEmbalar("1", { status: "etiqueta_gerada", rastreio: "AB123", me_order_id: "x" })), /^Etiqueta gerada/);
+});
+
+test("histórico mostra Embalado e movimento traz o código do pedido", () => {
+  assert.equal(rotuloHistorico({ status: "pago", evento: "embalado" }), "Embalado");
+  assert.equal(rotuloHistorico({ status: "pago", evento: "" }), "Pago");
+  const mov = normalizarMovimento({
+    id: "m1",
+    produto_id: "acolher",
+    tipo: "venda",
+    quantidade: -1,
+    saldo_disponivel: 4,
+    saldo_reservado: 0,
+    pedido_id: "p1",
+    pedidos: { codigo: "261127001" },
+    created_at: "2026-11-27T16:13:22Z",
+  });
+  assert.equal(mov.pedido_codigo, "261127001");
+  assert.equal(normalizarMovimento({ quantidade: 1, saldo_disponivel: 1, pedidos: null }).pedido_codigo, "");
+});
+
+test("marcarEmbalado chama a RPC e a lista filtra no servidor", async () => {
+  const chamadas = [];
+  const fetchSpy = async (url, init) => {
+    chamadas.push({ url, body: init && init.body });
+    return resposta(200, url.includes("/rpc/") ? { ok: true } : []);
+  };
+  const cfg = { url: "https://exemplo.supabase.co", anonKey: "anon" };
+  const r = await marcarEmbalado(cfg, "tok", "abc", fetchSpy);
+  assert.equal(r.ok, true);
+  assert.match(chamadas[0].url, /rpc\/admin_marcar_embalado$/);
+  assert.match(chamadas[0].body, /"p_pedido_id":"abc"/);
+  await listarPedidosParaEmbalar(cfg, "tok", fetchSpy);
+  assert.match(decodeURIComponent(chamadas[1].url), /status=in\.\(pago,etiqueta_gerada\)/);
+  assert.match(chamadas[1].url, /embalado_em=is\.null/);
+  assert.equal(mensagemDeAcao({ erro: "nao_embalavel" }), "Só pedido pago, ainda não enviado, pode ser marcado como embalado.");
+  assert.equal(ROTAS["/embalar"], "embalar");
+});
+
+test("a migration de Para embalar grava embalado_em, histórico e pedido_id nos movimentos", async () => {
+  const sql = await readFile(
+    new URL("../supabase/migrations/20261129200000_para_embalar_e_movimentos_com_pedido.sql", import.meta.url),
+    "utf8",
+  );
+  const semComentario = sql.replace(/--.*$/gm, "");
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS embalado_em timestamptz/);
+  assert.match(sql, /admin_marcar_embalado/);
+  assert.match(sql, /SET search_path = pg_catalog/);
+  assert.match(sql, /public\.is_admin\(\)/);
+  assert.match(sql, /'embalado'/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.admin_marcar_embalado\(uuid\) TO authenticated/);
+  assert.doesNotMatch(semComentario, /GRANT[^;]*TO anon/i);
+  for (const nome of ["reservar_pedido", "aplicar_retorno_mp", "liberar_pedido", "expirar_reservas", "restaurar_estoque_pedido"]) {
+    assert.match(sql, new RegExp("CREATE OR REPLACE FUNCTION private\\." + nome));
+  }
+  const updates = semComentario.match(/UPDATE public\.estoque\n/g) || [];
+  const marcas = semComentario.match(/PERFORM private\.marcar_pedido_estoque\(/g) || [];
+  assert.equal(updates.length, marcas.length);
+  assert.match(sql, /e7c73b3f-24c3-4c9a-91e2-10f92ba1c556/);
+  assert.match(sql, /261127001/);
+});
+
+test("o painel tem a rota e o item de menu Para embalar", async () => {
+  const app = await readFile(new URL("../admin/js/app.mjs", import.meta.url), "utf8");
+  const toml = await readFile(new URL("../netlify.toml", import.meta.url), "utf8");
+  assert.match(app, /\["\/embalar", "Embalar", "embalar"\]/);
+  assert.match(toml, /from = "\/embalar"/);
 });
 
 function pedidoFixture(extra) {

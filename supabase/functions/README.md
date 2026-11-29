@@ -296,3 +296,15 @@ Uma migration, o arquivo inteiro, uma vez, no SQL editor. Não usar `supabase db
 Faz `admin_alterar_status_pedido` devolver estoque também em `expirado` e `recusado` (antes só em `cancelado`). `expirar_reservas`, `liberar_pedido` e o ramo de recusa/expiração de `aplicar_retorno_mp` passam a gravar `estoque_restaurado_em`.
 
 Pedidos que o painel já marcou como expirado/recusado com a reserva presa: depois da migration, rode `supabase/scripts/corrigir_reservas_presas_expirados.sql` no SQL editor (ler antes; é idempotente).
+
+## Para embalar e pedido nos movimentos de estoque
+
+Uma migration, o arquivo inteiro, uma vez, no SQL editor, depois da de 27/11. Não usar `supabase db push`. Aplicar antes de publicar o painel: o painel passa a ler `pedidos.embalado_em`.
+
+`supabase/migrations/20261129200000_para_embalar_e_movimentos_com_pedido.sql`
+
+- `pedidos.embalado_em` e `admin_marcar_embalado(uuid)`: a página Para embalar lista pedidos `pago` ou `etiqueta_gerada` sem `embalado_em`. Marcar embalado não muda o status; grava uma linha em `pedido_status_historico` com `evento = 'embalado'`.
+- `reservar_pedido`, `aplicar_retorno_mp`, `liberar_pedido`, `expirar_reservas` e `restaurar_estoque_pedido` passam a gravar `pedido_id` em `estoque_movimentos` (via `private.marcar_pedido_estoque`).
+- Backfill dos movimentos antigos sem pedido: o caso do pedido `261127001` e os que casam com segurança por instante, produto e quantidade.
+
+Nenhuma Edge Function muda. Sem deploy.

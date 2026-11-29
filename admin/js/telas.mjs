@@ -13,6 +13,11 @@ import {
   contatoResposta,
   linkWhatsApp,
   nivelStatus,
+  rotuloEntrega,
+  rotuloEtiquetaEmbalar,
+  rotuloVelas,
+  tempoDesde,
+  totaisPorVela,
   rotuloDia,
   rotuloDisponivel,
   rotuloMovimento,
@@ -380,9 +385,24 @@ function notaSemLiquido(n) {
 function cartoes(resumo) {
   const nota = notaSemLiquido(resumo.pagosSemLiquido);
   return el("ul", { class: "numeros" }, [
-    el("li", { class: "numero" }, [
-      el("span", { class: "numero-rotulo", text: "Aguardando envio" }),
-      el("span", { class: "numero-valor", text: String(resumo.aguardandoEnvio) }),
+    el("li", { class: "numero numero-link" }, [
+      el("a", { href: "/embalar", class: "numero-ancora" }, [
+        el("span", { class: "numero-rotulo", text: "Para embalar" }),
+        el("span", { class: "numero-valor", text: String(resumo.paraEmbalar) }),
+        el("span", {
+          class: "numero-nota",
+          text: resumo.paraEmbalar
+            ? rotuloVelas(resumo.velasParaEmbalar) + " a separar. Ver lista."
+            : "Nada pago esperando. Ver lista.",
+        }),
+      ]),
+    ]),
+    el("li", { class: "numero numero-link" }, [
+      el("a", { href: "/embalar", class: "numero-ancora" }, [
+        el("span", { class: "numero-rotulo", text: "Aguardando envio" }),
+        el("span", { class: "numero-valor", text: String(resumo.aguardandoEnvio) }),
+        el("span", { class: "numero-nota", text: "Inclui retirada pronta." }),
+      ]),
     ]),
     el("li", { class: "numero" }, [
       el("span", { class: "numero-rotulo", text: "Vendas da semana" }),
@@ -528,6 +548,7 @@ function linhaHistorico(mov) {
   return {
     data: tempo,
     tipo: rotuloMovimento(mov.tipo),
+    pedido: mov.pedido_codigo || "—",
     qtd: formatarQuantidadeMovimento(mov.quantidade),
     saldo: String(mov.saldo_disponivel),
     obs: mov.observacao || "—",
@@ -543,6 +564,7 @@ function historicoTabela(movimentos) {
     return el("tr", {}, [
       el("td", { "data-campo": "data" }, [item.data]),
       el("td", { "data-campo": "tipo", text: item.tipo }),
+      el("td", { "data-campo": "pedido", text: item.pedido }),
       el("td", { "data-campo": "qtd", text: item.qtd }),
       el("td", { "data-campo": "saldo", text: item.saldo }),
       el("td", { "data-campo": "obs", text: item.obs }),
@@ -556,6 +578,8 @@ function historicoTabela(movimentos) {
         el("dl", {}, [
           el("dt", { text: "Data" }),
           el("dd", {}, [item.data.cloneNode(true)]),
+          el("dt", { text: "Pedido" }),
+          el("dd", { text: item.pedido }),
           el("dt", { text: "Quantidade" }),
           el("dd", { text: item.qtd }),
           el("dt", { text: "Saldo depois" }),
@@ -574,6 +598,7 @@ function historicoTabela(movimentos) {
           el("tr", {}, [
             el("th", { scope: "col", text: "Data" }),
             el("th", { scope: "col", text: "Tipo" }),
+            el("th", { scope: "col", text: "Pedido" }),
             el("th", { scope: "col", text: "Quantidade" }),
             el("th", { scope: "col", text: "Saldo depois" }),
             el("th", { scope: "col", text: "Observação" }),
@@ -696,6 +721,17 @@ function painelVela(estado) {
   ]);
 }
 
+function textoParaEmbalar(qtd) {
+  if (qtd == null) return document.createTextNode("—");
+  if (!qtd) return document.createTextNode("0");
+  return el("a", {
+    href: "/embalar",
+    class: "link-embalar",
+    "aria-label": rotuloVelas(qtd) + " pagas aguardando embalagem. Abrir Para embalar.",
+    text: String(qtd),
+  });
+}
+
 function tabelaEstoque(grupos, abertaId) {
   const blocos = grupos.map((grupo) => {
     const linhas = grupo.itens.map((vela) => {
@@ -720,6 +756,7 @@ function tabelaEstoque(grupos, abertaId) {
         el("td", { "data-campo": "vela" }, [nome]),
         el("td", { "data-campo": "disponivel" }, [disponivel]),
         el("td", { "data-campo": "reservado", text: String(vela.reservado) }),
+        el("td", { "data-campo": "para-embalar" }, [textoParaEmbalar(vela.paraEmbalar)]),
       ]);
     });
     return el("section", { class: "colecao" }, [
@@ -732,6 +769,7 @@ function tabelaEstoque(grupos, abertaId) {
               el("th", { scope: "col", text: "Vela" }),
               el("th", { scope: "col", text: "Disponível" }),
               el("th", { scope: "col", text: "Reservado" }),
+              el("th", { scope: "col", text: "Paga, aguardando embalagem" }),
             ]),
           ]),
           el("tbody", {}, linhas),
@@ -758,6 +796,8 @@ function tabelaEstoque(grupos, abertaId) {
               el("dd", { text: String(vela.disponivel) }),
               el("dt", { text: "Reservado" }),
               el("dd", { text: String(vela.reservado) }),
+              el("dt", { text: "Paga, a embalar" }),
+              el("dd", {}, [textoParaEmbalar(vela.paraEmbalar)]),
             ]),
           ]),
         ]);
@@ -785,7 +825,113 @@ export function mioloEstoque(estado) {
 export function paginaEstoque(estado) {
   return el("div", { class: "pagina pagina-estoque" }, [
     titulo("Estoque"),
+    el("p", { class: "lede" }, [
+      document.createTextNode("Pagas, aguardando embalagem: "),
+      el("a", { href: "/embalar", text: "ver pedidos para embalar" }),
+      document.createTextNode("."),
+    ]),
     el("div", { id: "regiao-estoque" }, [mioloEstoque(estado)]),
+  ]);
+}
+
+function cartaoEmbalar(pedido, estado) {
+  const quando = pedido.pago_em || pedido.created_at;
+  const data = formatarData(quando);
+  const tempo = tempoDesde(quando, estado.agora);
+  const salvando = estado.salvandoId === pedido.id;
+  const itens = el("ul", { class: "embalar-itens" }, pedido.itens.map((item) =>
+    el("li", {}, [
+      el("span", { class: "embalar-qtd", text: item.qtd + "×" }),
+      document.createTextNode(" " + item.nome),
+    ]),
+  ));
+  return el("li", {}, [
+    el("article", { class: "pedido embalar-cartao", "aria-labelledby": "embalar-" + pedido.id }, [
+      el("h2", { id: "embalar-" + pedido.id }, [
+        el("span", { class: "codigo", text: pedido.codigo || "—" }),
+        pedido.teste ? el("span", { class: "marca-baixo", text: "teste" }) : null,
+      ]),
+      el("dl", {}, [
+        el("dt", { text: "Cliente" }),
+        el("dd", { text: pedido.cliente_nome || "—" }),
+        el("dt", { text: "Velas" }),
+        el("dd", {}, [itens]),
+        el("dt", { text: "Entrega" }),
+        el("dd", { text: rotuloEntrega(pedido) }),
+        el("dt", { text: "Pago" }),
+        el("dd", {}, [
+          data
+            ? el("time", { datetime: data.iso, title: data.texto, text: tempo || data.texto })
+            : document.createTextNode("—"),
+        ]),
+        el("dt", { text: "Etiqueta" }),
+        el("dd", { text: rotuloEtiquetaEmbalar(pedido) }),
+      ]),
+      el("div", { class: "embalar-acoes" }, [
+        el("button", {
+          type: "button",
+          class: "botao",
+          "data-embalar": pedido.id,
+          disabled: salvando ? "disabled" : null,
+          "aria-label": "Marcar o pedido " + (pedido.codigo || "") + " como embalado",
+          text: salvando ? "Salvando…" : "Marcar como embalado",
+        }),
+      ]),
+    ]),
+  ]);
+}
+
+function totaisEmbalar(linhas) {
+  const { velas, total } = totaisPorVela(linhas);
+  if (!velas.length) return null;
+  return el("section", { class: "bloco embalar-totais", "aria-labelledby": "titulo-separar" }, [
+    el("h2", { id: "titulo-separar", text: "Velas a separar" }),
+    el("ul", { class: "velas-resumo" }, velas.map((vela) =>
+      el("li", { class: "vela-resumo" }, [
+        el("span", { class: "vela-nome", text: vela.nome }),
+        el("span", { class: "vela-qtd", text: String(vela.qtd) }),
+      ]),
+    )),
+    el("p", { class: "embalar-total", text: "Total: " + rotuloVelas(total) + " em " + linhas.length + (linhas.length === 1 ? " pedido." : " pedidos.") }),
+  ]);
+}
+
+export function mioloEmbalar(estado) {
+  if (estado.tipo === "carregando") return esqueleto("Carregando os pedidos para embalar.");
+  if (estado.tipo === "erro") return avisoErro(estado.mensagem, "embalar");
+  const linhas = estado.linhas || [];
+  const aviso = estado.aviso
+    ? el("p", { class: "alerta", role: "alert", text: estado.aviso })
+    : null;
+  const nota = estado.nota
+    ? el("p", { class: "nota-ok", role: "status", text: estado.nota })
+    : null;
+  return el("div", {}, [
+    aviso,
+    nota,
+    el("div", { class: "filtro filtro-toggle" }, [
+      el("button", {
+        type: "button",
+        class: "toggle",
+        "data-toggle-testes": "1",
+        "aria-pressed": estado.mostrarTestes ? "true" : "false",
+        text: estado.mostrarTestes ? "Esconder testes" : "Mostrar testes",
+      }),
+    ]),
+    linhas.length
+      ? el("div", {}, [
+        totaisEmbalar(linhas),
+        el("p", { class: "lede", text: linhas.length + (linhas.length === 1 ? " pedido" : " pedidos") + " para embalar. O mais antigo vem primeiro." }),
+        el("ol", { class: "pedidos-pilha embalar-lista" }, linhas.map((pedido) => cartaoEmbalar(pedido, estado))),
+      ])
+      : el("p", { class: "vazio", text: "Nenhum pedido pago esperando embalagem." }),
+  ]);
+}
+
+export function paginaEmbalar(estado) {
+  return el("div", { class: "pagina pagina-embalar" }, [
+    titulo("Para embalar"),
+    el("div", { id: "regiao-embalar" }, [mioloEmbalar(estado)]),
   ]);
 }
 
