@@ -881,6 +881,24 @@ function cartaoEmbalar(pedido, estado) {
   ]);
 }
 
+function cartaoEmbalado(pedido, estado) {
+  const data = formatarData(pedido.embalado_em);
+  const salvando = estado.salvandoId === pedido.id;
+  return el("li", { class: "embalado-linha" }, [
+    el("span", { class: "codigo", text: pedido.codigo || "—" }),
+    el("span", { text: pedido.cliente_nome || "—" }),
+    el("span", { class: "embalado-quando", text: data ? "embalado em " + data.texto : "embalado" }),
+    el("button", {
+      type: "button",
+      class: "botao-texto",
+      "data-desembalar": pedido.id,
+      disabled: salvando ? "disabled" : null,
+      "aria-label": "Desfazer embalado do pedido " + (pedido.codigo || ""),
+      text: salvando ? "Salvando…" : "Desfazer embalado",
+    }),
+  ]);
+}
+
 function totaisEmbalar(linhas) {
   const { velas, total } = totaisPorVela(linhas);
   if (!velas.length) return null;
@@ -925,6 +943,12 @@ export function mioloEmbalar(estado) {
         el("ol", { class: "pedidos-pilha embalar-lista" }, linhas.map((pedido) => cartaoEmbalar(pedido, estado))),
       ])
       : el("p", { class: "vazio", text: "Nenhum pedido pago esperando embalagem." }),
+    (estado.embalados || []).length
+      ? el("section", { class: "bloco embalados", "aria-labelledby": "titulo-embalados" }, [
+        el("h2", { id: "titulo-embalados", text: "Embalados, ainda não enviados" }),
+        el("ul", { class: "embalados-lista" }, estado.embalados.map((p) => cartaoEmbalado(p, estado))),
+      ])
+      : null,
   ]);
 }
 

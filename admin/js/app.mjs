@@ -70,6 +70,8 @@ import {
   listarLinhasEstoque,
   listarMovimentos,
   listarParaEmbalar,
+  listarEmbalados,
+  desfazerEmbalado,
   listarPedidosParaEmbalar,
   marcarEmbalado,
   rotuloHistorico,
@@ -1310,6 +1312,7 @@ function estadoEmbalar() {
     tipo: embalarTipo,
     mensagem: embalarMensagem,
     linhas: listarParaEmbalar(embalarLinhas, filtros.mostrarTestes),
+    embalados: listarEmbalados(embalarLinhas, filtros.mostrarTestes),
     mostrarTestes: filtros.mostrarTestes,
     salvandoId: embalarSalvandoId,
     aviso: embalarAviso,
@@ -1549,8 +1552,31 @@ async function embalarPedido(pedidoId) {
     pintarRegiaoEmbalar();
     return;
   }
-  embalarLinhas = embalarLinhas.filter((p) => p.id !== pedidoId);
+  embalarLinhas = embalarLinhas.map((p) =>
+    p.id === pedidoId ? { ...p, embalado_em: new Date().toISOString() } : p);
   embalarNota = "Pedido " + (pedido && pedido.codigo ? pedido.codigo + " " : "") + "marcado como embalado.";
+  pintarRegiaoEmbalar();
+}
+
+async function desembalarPedido(pedidoId) {
+  if (!pedidoId || embalarSalvandoId) return;
+  const pedido = embalarLinhas.find((p) => p.id === pedidoId);
+  embalarSalvandoId = pedidoId;
+  embalarAviso = "";
+  embalarNota = "";
+  pintarRegiaoEmbalar();
+  const resultado = await desfazerEmbalado(config, sessao.access_token, pedidoId, fetch);
+  embalarSalvandoId = "";
+  if (caminhoAgora() !== "/embalar") return;
+  if (!resultado.ok) {
+    embalarAviso = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeAcao(resultado.body, "Não foi possível desfazer.");
+    pintarRegiaoEmbalar();
+    return;
+  }
+  embalarLinhas = embalarLinhas.map((p) => (p.id === pedidoId ? { ...p, embalado_em: "" } : p));
+  embalarNota = "Pedido " + (pedido && pedido.codigo ? pedido.codigo + " " : "") + "voltou para a lista.";
   pintarRegiaoEmbalar();
 }
 
@@ -2809,6 +2835,12 @@ app.addEventListener("click", (event) => {
   if (embalar) {
     event.preventDefault();
     embalarPedido(embalar.getAttribute("data-embalar"));
+    return;
+  }
+  const desembalar = event.target.closest("[data-desembalar]");
+  if (desembalar) {
+    event.preventDefault();
+    desembalarPedido(desembalar.getAttribute("data-desembalar"));
     return;
   }
   const vela = event.target.closest("[data-vela]");

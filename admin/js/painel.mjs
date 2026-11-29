@@ -357,6 +357,7 @@ export function normalizarHistorico(row) {
 /** Texto da linha do histórico: o evento (embalado) vale mais que o status repetido. */
 export function rotuloHistorico(item) {
   if (item && item.evento === "embalado") return "Embalado";
+  if (item && item.evento === "desembalado") return "Embalagem desfeita";
   return rotuloStatus(item && item.status);
 }
 
@@ -728,6 +729,15 @@ export function listarParaEmbalar(pedidos, mostrarTestes) {
     const db = new Date(b.pago_em || b.created_at).getTime() || 0;
     return da - db;
   });
+}
+
+/** Pedidos já embalados e ainda no ateliê, para desfazer se foi engano. */
+export function listarEmbalados(pedidos, mostrarTestes) {
+  return (pedidos || [])
+    .filter((pedido) =>
+      pedido && STATUS_PARA_EMBALAR.includes(pedido.status) && pedido.embalado_em
+      && (mostrarTestes || !pedido.teste))
+    .sort((a, b) => new Date(b.embalado_em).getTime() - new Date(a.embalado_em).getTime());
 }
 
 /** Velas a separar somadas, por fragrância, em ordem alfabética. */
@@ -1366,11 +1376,17 @@ export async function marcarEmbalado(config, accessToken, pedidoId, fetchImpl) {
   }, fetchImpl);
 }
 
+export async function desfazerEmbalado(config, accessToken, pedidoId, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_desfazer_embalado", {
+    p_pedido_id: pedidoId,
+  }, fetchImpl);
+}
+
+/** Pedidos pagos ainda no ateliê, embalados ou não. Quem separa é pedidoParaEmbalar. */
 export async function listarPedidosParaEmbalar(config, accessToken, fetchImpl, signal) {
   const query = new URLSearchParams({
     select: SELECT_PEDIDOS,
     status: "in.(" + STATUS_PARA_EMBALAR.join(",") + ")",
-    embalado_em: "is.null",
     order: "pago_em.asc",
   });
   const resposta = await lerTabela(

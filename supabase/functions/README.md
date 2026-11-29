@@ -303,7 +303,7 @@ Uma migration, o arquivo inteiro, uma vez, no SQL editor, depois da de 27/11. N�
 
 `supabase/migrations/20261129200000_para_embalar_e_movimentos_com_pedido.sql`
 
-- `pedidos.embalado_em` e `admin_marcar_embalado(uuid)`: a página Para embalar lista pedidos `pago` ou `etiqueta_gerada` sem `embalado_em`. Marcar embalado não muda o status; grava uma linha em `pedido_status_historico` com `evento = 'embalado'`.
+- `pedidos.embalado_em`, `admin_marcar_embalado(uuid)` e `admin_desfazer_embalado(uuid)` (evento `desembalado`, sem mudar status): a página Para embalar lista pedidos `pago` ou `etiqueta_gerada` sem `embalado_em`. Marcar embalado não muda o status; grava uma linha em `pedido_status_historico` com `evento = 'embalado'`.
 - `reservar_pedido`, `aplicar_retorno_mp`, `liberar_pedido`, `expirar_reservas` e `restaurar_estoque_pedido` passam a gravar `pedido_id` em `estoque_movimentos` (via `private.marcar_pedido_estoque`).
 - Backfill dos movimentos antigos sem pedido: o caso do pedido `261127001` e os que casam com segurança por instante, produto e quantidade.
 

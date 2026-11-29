@@ -15,6 +15,10 @@
 --     sequência, então a cliente não vê passo novo.
 --   * public.admin_marcar_embalado(uuid): grava embalado_em e uma linha no
 --     histórico. Só vale para pedido pago ou com etiqueta gerada.
+--   * public.admin_desfazer_embalado(uuid): limpa embalado_em e grava
+--     evento 'desembalado'. Não muda status nem manda e-mail.
+--   * Nenhum pedido existente é marcado como embalado: todos os pagos ou
+--     com etiqueta gerada aparecem em Para embalar.
 --   * private.marcar_pedido_estoque(uuid): avisa o gatilho de estoque de
 --     qual pedido vem o UPDATE (foveo.estoque_pedido). O gatilho
 --     registrar_movimento_estoque já lia essa variável, mas só o painel
@@ -47,10 +51,10 @@ ALTER TABLE public.pedido_status_historico
 
 ALTER TABLE public.pedido_status_historico
   ADD CONSTRAINT pedido_status_historico_evento_check
-  CHECK (evento IS NULL OR evento = 'embalado');
+  CHECK (evento IS NULL OR evento IN ('embalado', 'desembalado'));
 
 COMMENT ON COLUMN public.pedido_status_historico.evento IS
-  'Evento que não troca o status. Hoje só embalado. Nulo nas mudanças de status.';
+  'Evento que não troca o status: embalado ou desembalado. Nulo nas mudanças de status.';
 
 -- ── admin: marcar embalado ─────────────────────────────────────────────
 
@@ -110,6 +114,52 @@ COMMENT ON FUNCTION public.admin_marcar_embalado(uuid) IS
 
 REVOKE ALL ON FUNCTION public.admin_marcar_embalado(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_marcar_embalado(uuid) TO authenticated;
+
+-- ── admin: desfazer embalado ───────────────────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.admin_desfazer_embalado(p_pedido_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $fn$
+DECLARE
+  ped public.pedidos%ROWTYPE;
+BEGIN
+  IF NOT (SELECT public.is_admin()) THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'nao_autorizado');
+  END IF;
+
+  SELECT *
+  INTO ped
+  FROM public.pedidos
+  WHERE id = p_pedido_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'nao_encontrado');
+  END IF;
+
+  IF ped.embalado_em IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('ok', true, 'ja', true);
+  END IF;
+
+  UPDATE public.pedidos
+  SET embalado_em = NULL
+  WHERE id = ped.id;
+
+  INSERT INTO public.pedido_status_historico (pedido_id, status, origem, evento)
+  VALUES (ped.id, ped.status, 'admin', 'desembalado');
+
+  RETURN pg_catalog.jsonb_build_object('ok', true);
+END;
+$fn$;
+
+COMMENT ON FUNCTION public.admin_desfazer_embalado(uuid) IS
+  'Limpa embalado_em e registra desembalado no histórico, sem mudar o status. Exige is_admin(). Idempotente.';
+
+REVOKE ALL ON FUNCTION public.admin_desfazer_embalado(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_desfazer_embalado(uuid) TO authenticated;
 
 -- ── estoque: de qual pedido vem o movimento ────────────────────────────
 

@@ -57,6 +57,8 @@ import {
   listarDias,
   listarParaEmbalar,
   listarPedidosParaEmbalar,
+  desfazerEmbalado,
+  listarEmbalados,
   marcarEmbalado,
   normalizarMovimento,
   rotuloEtiquetaEmbalar,
@@ -1177,6 +1179,8 @@ test("Para embalar lista só pago ou etiqueta gerada sem embalado_em, sem teste,
   ];
   assert.deepEqual(listarParaEmbalar(linhas, false).map((p) => p.id), ["2", "1"]);
   assert.deepEqual(listarParaEmbalar(linhas, true).map((p) => p.id), ["7", "2", "1"]);
+  assert.deepEqual(listarEmbalados(linhas, false).map((p) => p.id), ["3"]);
+  assert.equal(rotuloHistorico({ status: "pago", evento: "desembalado" }), "Embalagem desfeita");
 });
 
 test("Para embalar soma as velas por fragrância e por produto", () => {
@@ -1248,7 +1252,10 @@ test("marcarEmbalado chama a RPC e a lista filtra no servidor", async () => {
   assert.match(chamadas[0].body, /"p_pedido_id":"abc"/);
   await listarPedidosParaEmbalar(cfg, "tok", fetchSpy);
   assert.match(decodeURIComponent(chamadas[1].url), /status=in\.\(pago,etiqueta_gerada\)/);
-  assert.match(chamadas[1].url, /embalado_em=is\.null/);
+  assert.doesNotMatch(chamadas[1].url, /embalado_em=is/);
+  await desfazerEmbalado(cfg, "tok", "abc", fetchSpy);
+  assert.match(chamadas[2].url, /rpc\/admin_desfazer_embalado$/);
+  assert.match(chamadas[2].body, /"p_pedido_id":"abc"/);
   assert.equal(mensagemDeAcao({ erro: "nao_embalavel" }), "Só pedido pago, ainda não enviado, pode ser marcado como embalado.");
   assert.equal(ROTAS["/embalar"], "embalar");
 });
@@ -1264,6 +1271,11 @@ test("a migration de Para embalar grava embalado_em, histórico e pedido_id nos 
   assert.match(sql, /SET search_path = pg_catalog/);
   assert.match(sql, /public\.is_admin\(\)/);
   assert.match(sql, /'embalado'/);
+  assert.match(sql, /'desembalado'/);
+  assert.match(sql, /admin_desfazer_embalado/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.admin_desfazer_embalado\(uuid\) TO authenticated/);
+  assert.doesNotMatch(semComentario, /SET embalado_em = (pg_catalog\.)?now\(\)\s+WHERE status/);
+  assert.doesNotMatch(semComentario, /UPDATE public\.pedidos\s+SET embalado_em[^;]*WHERE (?!id = ped\.id)/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.admin_marcar_embalado\(uuid\) TO authenticated/);
   assert.doesNotMatch(semComentario, /GRANT[^;]*TO anon/i);
   for (const nome of ["reservar_pedido", "aplicar_retorno_mp", "liberar_pedido", "expirar_reservas", "restaurar_estoque_pedido"]) {
