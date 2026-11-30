@@ -12,6 +12,7 @@ export const ROTAS = {
   "/": "inicio",
   "/entrar": "entrar",
   "/pedidos": "pedidos",
+  "/embalar": "embalar",
   "/estoque": "estoque",
   "/clientes": "clientes",
   "/avisos": "avisos",
@@ -71,6 +72,9 @@ export const STATUS_VENDA = [
 /** Pago, e o envio ou a retirada ainda não aconteceu. */
 export const STATUS_AGUARDANDO_SAIDA = ["pago", "etiqueta_gerada", "pronto_retirada"];
 
+/** Pago, ainda sem embalado_em e sem sair do ateliê. Retirada pronta já foi separada. */
+export const STATUS_PARA_EMBALAR = ["pago", "etiqueta_gerada"];
+
 export const METRICA_REAIS = "reais";
 export const METRICA_PEDIDOS = "pedidos";
 export const METRICA_VELAS = "velas";
@@ -115,6 +119,7 @@ export const SELECT_PEDIDOS = [
   "me_status",
   "me_preco_centavos",
   "etiqueta_em",
+  "embalado_em",
 ].join(",");
 
 export function emailEhAdmin(email) {
@@ -138,6 +143,7 @@ export function tituloDaRota(caminho) {
     "/": "Início",
     "/entrar": "Entrar",
     "/pedidos": "Pedidos",
+    "/embalar": "Para embalar",
     "/estoque": "Estoque",
     "/clientes": "Clientes",
     "/avisos": "Avisos",
@@ -332,6 +338,7 @@ export function normalizarPedido(row) {
     me_status: textoOuVazio(row.me_status).toLowerCase(),
     me_preco_centavos: centavosOuNulo(row.me_preco_centavos),
     etiqueta_em: typeof row.etiqueta_em === "string" ? row.etiqueta_em : "",
+    embalado_em: typeof row.embalado_em === "string" ? row.embalado_em : "",
   };
 }
 
@@ -342,8 +349,16 @@ export function normalizarHistorico(row) {
     pedido_id: typeof row.pedido_id === "string" ? row.pedido_id : "",
     status: typeof row.status === "string" ? row.status : "",
     origem: typeof row.origem === "string" ? row.origem : "",
+    evento: typeof row.evento === "string" ? row.evento : "",
     created_at: typeof row.created_at === "string" ? row.created_at : "",
   };
+}
+
+/** Texto da linha do histórico: o evento (embalado) vale mais que o status repetido. */
+export function rotuloHistorico(item) {
+  if (item && item.evento === "embalado") return "Embalado";
+  if (item && item.evento === "desembalado") return "Embalagem desfeita";
+  return rotuloStatus(item && item.status);
 }
 
 export function resumoPedidos(linhas) {
@@ -700,6 +715,90 @@ function qtdVelasPedido(pedido) {
   return (pedido.itens || []).reduce((soma, item) => soma + (item.qtd || 0), 0);
 }
 
+export function pedidoParaEmbalar(pedido) {
+  if (!pedido) return false;
+  return STATUS_PARA_EMBALAR.includes(pedido.status) && !pedido.embalado_em;
+}
+
+/** Pedidos pagos a embalar, o mais antigo primeiro. Teste fica de fora, salvo se pedido. */
+export function listarParaEmbalar(pedidos, mostrarTestes) {
+  const lista = (pedidos || []).filter((pedido) =>
+    pedidoParaEmbalar(pedido) && (mostrarTestes || !pedido.teste));
+  return lista.sort((a, b) => {
+    const da = new Date(a.pago_em || a.created_at).getTime() || 0;
+    const db = new Date(b.pago_em || b.created_at).getTime() || 0;
+    return da - db;
+  });
+}
+
+/** Pedidos já embalados e ainda no ateliê, para desfazer se foi engano. */
+export function listarEmbalados(pedidos, mostrarTestes) {
+  return (pedidos || [])
+    .filter((pedido) =>
+      pedido && STATUS_PARA_EMBALAR.includes(pedido.status) && pedido.embalado_em
+      && (mostrarTestes || !pedido.teste))
+    .sort((a, b) => new Date(b.embalado_em).getTime() - new Date(a.embalado_em).getTime());
+}
+
+/** Velas a separar somadas, por fragrância, em ordem alfabética. */
+export function totaisPorVela(pedidos) {
+  const porVela = new Map();
+  let total = 0;
+  for (const pedido of pedidos || []) {
+    for (const item of pedido.itens || []) {
+      const chave = item.produto_id || item.nome;
+      const atual = porVela.get(chave) || { produto_id: item.produto_id, nome: item.nome, qtd: 0 };
+      atual.qtd += item.qtd;
+      porVela.set(chave, atual);
+      total += item.qtd;
+    }
+  }
+  const velas = [...porVela.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  return { velas, total };
+}
+
+/** Velas pagas aguardando embalagem por produto_id. Teste não conta. */
+export function velasParaEmbalarPorProduto(pedidos) {
+  const mapa = {};
+  for (const pedido of pedidos || []) {
+    if (!pedidoParaEmbalar(pedido) || pedido.teste) continue;
+    for (const item of pedido.itens || []) {
+      if (!item.produto_id) continue;
+      mapa[item.produto_id] = (mapa[item.produto_id] || 0) + item.qtd;
+    }
+  }
+  return mapa;
+}
+
+export function rotuloVelas(n) {
+  const qtd = Number(n) || 0;
+  return qtd === 1 ? "1 vela" : qtd + " velas";
+}
+
+/** "há 3 h", "há 2 dias". Sem data válida, devolve vazio. */
+export function tempoDesde(valor, agora) {
+  const inicio = new Date(valor).getTime();
+  const fim = (agora instanceof Date ? agora : new Date(agora)).getTime();
+  if (Number.isNaN(inicio) || Number.isNaN(fim)) return "";
+  const minutos = Math.max(0, Math.floor((fim - inicio) / 60_000));
+  if (minutos < 1) return "agora";
+  if (minutos < 60) return "há " + minutos + " min";
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return "há " + horas + " h";
+  const dias = Math.floor(horas / 24);
+  return dias === 1 ? "há 1 dia" : "há " + dias + " dias";
+}
+
+/** Situação da etiqueta no card de embalar. */
+export function rotuloEtiquetaEmbalar(pedido) {
+  if (!pedido) return "";
+  if (pedido.entrega_tipo === "retirada") return "Sem etiqueta (retirada)";
+  const fase = rotuloMeStatus(pedido.me_status);
+  if (pedido.rastreio) return "Etiqueta gerada" + (fase ? " · " + fase : "");
+  if (pedido.me_order_id || pedido.etiqueta_em) return "Etiqueta em andamento" + (fase ? " · " + fase : "");
+  return "Etiqueta não gerada";
+}
+
 export function resumoInicio(pedidos, agora) {
   const agoraData = agora instanceof Date ? agora : new Date(agora);
   const hoje = diaSp(agoraData);
@@ -709,6 +808,8 @@ export function resumoInicio(pedidos, agora) {
   const agoraMs = agoraData.getTime();
   const resumo = {
     aguardandoEnvio: 0,
+    paraEmbalar: 0,
+    velasParaEmbalar: 0,
     aguardandoPagamento: 0,
     vendasSemanaCentavos: 0,
     vendasMesCentavos: 0,
@@ -719,6 +820,10 @@ export function resumoInicio(pedidos, agora) {
     if (!pedido || pedido.teste) continue;
     if (pedido.status === "pendente") resumo.aguardandoPagamento += 1;
     if (STATUS_AGUARDANDO_SAIDA.includes(pedido.status)) resumo.aguardandoEnvio += 1;
+    if (pedidoParaEmbalar(pedido)) {
+      resumo.paraEmbalar += 1;
+      resumo.velasParaEmbalar += qtdVelasPedido(pedido);
+    }
     if (!pedidoContaVenda(pedido)) continue;
     const dia = diaSp(dataVenda(pedido));
     const total = pedido.total_centavos || 0;
@@ -776,7 +881,7 @@ export function descreverPonto(ponto, metrica) {
   return dia + " · " + formatarPreco(ponto.valor || 0);
 }
 
-export function juntarEstoque(produtos, linhas) {
+export function juntarEstoque(produtos, linhas, paraEmbalar) {
   const porId = new Map();
   for (const linha of linhas || []) {
     if (linha && linha.produto_id) porId.set(linha.produto_id, linha);
@@ -794,6 +899,7 @@ export function juntarEstoque(produtos, linhas) {
       ativo: !produto || produto.ativo !== false,
       disponivel: disponivel == null ? 0 : disponivel,
       reservado: reservado == null ? 0 : reservado,
+      paraEmbalar: paraEmbalar ? (paraEmbalar[produto && produto.id] || 0) : null,
       temLinha: Boolean(estoque && estoque.produto_id),
     };
   }).filter((vela) => vela.id);
@@ -858,8 +964,14 @@ export function normalizarMovimento(row) {
     saldo_reservado: centavosOuNulo(row.saldo_reservado),
     observacao: textoOuVazio(row.observacao),
     pedido_id: textoOuVazio(row.pedido_id),
+    pedido_codigo: codigoDoMovimento(row),
     created_at: typeof row.created_at === "string" ? row.created_at : "",
   };
+}
+
+function codigoDoMovimento(row) {
+  const pedido = Array.isArray(row.pedidos) ? row.pedidos[0] : row.pedidos;
+  return pedido && typeof pedido.codigo === "string" ? pedido.codigo : "";
 }
 
 export function formatarQuantidadeMovimento(qtd) {
@@ -1053,6 +1165,7 @@ export function mensagemDeAcao(corpo, fallback) {
   if (erro === "motivo_longo") return "O motivo passou de 400 caracteres.";
   if (erro === "nao_teste") return "Pedido real não pode ser apagado.";
   if (erro === "use_reembolso") return "Reembolso passa pelo Mercado Pago, não pela troca de status.";
+  if (erro === "nao_embalavel") return "Só pedido pago, ainda não enviado, pode ser marcado como embalado.";
   if (erro === "status_invalido") return "Esse status não é aceito.";
   if (erro === "mp_recusou") return "O Mercado Pago recusou o reembolso.";
   if (erro === "ja_reembolsado") {
@@ -1212,7 +1325,7 @@ export async function listarPedidos(config, accessToken, fetchImpl, signal) {
 
 export async function listarHistorico(config, accessToken, pedidoId, fetchImpl, signal) {
   const query = new URLSearchParams({
-    select: "id,pedido_id,status,origem,created_at",
+    select: "id,pedido_id,status,origem,evento,created_at",
     pedido_id: "eq." + pedidoId,
     order: "created_at.asc",
   });
@@ -1255,6 +1368,36 @@ export async function alterarStatusPedido(config, accessToken, pedidoId, status,
     p_status: status,
     p_origem: "admin",
   }, fetchImpl);
+}
+
+export async function marcarEmbalado(config, accessToken, pedidoId, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_marcar_embalado", {
+    p_pedido_id: pedidoId,
+  }, fetchImpl);
+}
+
+export async function desfazerEmbalado(config, accessToken, pedidoId, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_desfazer_embalado", {
+    p_pedido_id: pedidoId,
+  }, fetchImpl);
+}
+
+/** Pedidos pagos ainda no ateliê, embalados ou não. Quem separa é pedidoParaEmbalar. */
+export async function listarPedidosParaEmbalar(config, accessToken, fetchImpl, signal) {
+  const query = new URLSearchParams({
+    select: SELECT_PEDIDOS,
+    status: "in.(" + STATUS_PARA_EMBALAR.join(",") + ")",
+    order: "pago_em.asc",
+  });
+  const resposta = await lerTabela(
+    config,
+    accessToken,
+    "/rest/v1/pedidos?" + query.toString(),
+    fetchImpl,
+    signal,
+  );
+  if (!resposta.ok) return resposta;
+  return { ok: true, linhas: resposta.linhas.map(normalizarPedido).filter(Boolean) };
 }
 
 export async function salvarNotasPedido(config, accessToken, pedidoId, notas, fetchImpl) {
@@ -1324,7 +1467,7 @@ export async function listarLinhasEstoque(config, accessToken, fetchImpl, signal
 
 export async function listarMovimentos(config, accessToken, produtoId, fetchImpl, signal) {
   const query = new URLSearchParams({
-    select: "id,produto_id,tipo,quantidade,saldo_disponivel,saldo_reservado,observacao,pedido_id,created_at",
+    select: "id,produto_id,tipo,quantidade,saldo_disponivel,saldo_reservado,observacao,pedido_id,created_at,pedidos(codigo)",
     produto_id: "eq." + produtoId,
     order: "created_at.desc",
   });
