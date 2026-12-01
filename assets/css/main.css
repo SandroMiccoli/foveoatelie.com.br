@@ -3368,8 +3368,8 @@ body.cart-open {
   width: fit-content;
   border: 1px solid var(--copper);
   border-radius: 999px;
-  background: transparent;
-  color: var(--copper);
+  background: var(--copper);
+  color: var(--ink);
   font-family: var(--sans);
   font-size: var(--label);
   font-weight: 500;
@@ -3379,7 +3379,8 @@ body.cart-open {
 }
 
 .add-to-cart:hover:not(:disabled) {
-  background: rgba(200, 116, 49, 0.1);
+  background: var(--copper-ink);
+  border-color: var(--copper-ink);
 }
 
 .add-to-cart:disabled {
