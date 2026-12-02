@@ -516,6 +516,55 @@ html.has-logo-handoff .site-header.is-logo .brand .logo-crop img {
     0 12px 28px rgba(13, 9, 8, 0.4);
 }
 
+.hero-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.1rem;
+}
+
+.hero-kicker {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: var(--label);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  color: var(--copper);
+  text-shadow:
+    0 1px 1px rgba(13, 9, 8, 0.45),
+    0 8px 18px rgba(13, 9, 8, 0.35);
+}
+
+.hero-colecao {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: 44px;
+  margin-top: 0.85rem;
+  padding: 0.25rem 0;
+  font-family: var(--sans);
+  font-size: var(--label);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: var(--paper-dim);
+  text-decoration: none;
+  width: fit-content;
+  text-shadow:
+    0 1px 1px rgba(13, 9, 8, 0.45),
+    0 8px 18px rgba(13, 9, 8, 0.35);
+}
+
+.hero-colecao:hover {
+  color: var(--paper);
+}
+
+.hero-colecao span {
+  font-size: 0.95em;
+  line-height: 1;
+}
+
 .logo-crop--hero img {
   filter: drop-shadow(0 10px 22px rgba(13, 9, 8, 0.42));
 }
@@ -1133,6 +1182,18 @@ html.has-logo-handoff .site-header.is-logo .brand .logo-crop img {
 
   .hero-copy h1 {
     text-shadow: none;
+  }
+
+  .hero-kicker,
+  .hero-colecao {
+    text-shadow: none;
+  }
+
+  .hero-colecao {
+    position: absolute;
+    left: var(--gutter);
+    bottom: calc(1.5rem + var(--consent-h));
+    margin-top: 0;
   }
 
   .logo-crop--hero img {
@@ -2522,6 +2583,12 @@ button.pedido-conferir:disabled {
 @media (max-width: 699px) and (prefers-reduced-motion: no-preference) {
   .hero-grid {
     transition: padding-bottom 0.3s ease;
+  }
+}
+
+@media (min-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .hero-colecao {
+    transition: bottom 0.3s ease, color 0.2s ease;
   }
 }
 
