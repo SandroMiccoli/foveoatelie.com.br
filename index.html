@@ -93,26 +93,31 @@ preload_image_wide: /assets/bg-vela-larga.webp
       <h3 class="cart-frete-title" id="cart-dados-title">Seus dados</h3>
       <div class="cart-field">
         <label for="cart-nome">Nome</label>
-        <input id="cart-nome" name="nome" type="text" autocomplete="name" autocapitalize="words" maxlength="120" required>
+        <input id="cart-nome" aria-describedby="cart-nome-erro" name="nome" type="text" autocomplete="name" autocapitalize="words" maxlength="120" required>
+        <p class="cart-field-erro" id="cart-nome-erro" hidden></p>
       </div>
       <div class="cart-field">
         <label for="cart-email">E-mail</label>
-        <input id="cart-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="120" required>
+        <input id="cart-email" aria-describedby="cart-email-erro" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="120" required>
+        <p class="cart-field-erro" id="cart-email-erro" hidden></p>
       </div>
       <div class="cart-field">
         <label for="cart-telefone">WhatsApp</label>
-        <input id="cart-telefone" name="telefone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(31) 99999-9999" required>
+        <input id="cart-telefone" aria-describedby="cart-telefone-erro" name="telefone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(31) 99999-9999" required>
+        <p class="cart-field-erro" id="cart-telefone-erro" hidden></p>
       </div>
       <div class="cart-endereco" id="cart-endereco" hidden>
         <h3 class="cart-frete-title" id="cart-endereco-title">Endereço</h3>
         <div class="cart-field">
           <label for="cart-logradouro">Rua</label>
-          <input id="cart-logradouro" name="logradouro" type="text" autocomplete="address-line1" autocapitalize="words" maxlength="120">
+          <input id="cart-logradouro" aria-describedby="cart-logradouro-erro" name="logradouro" type="text" autocomplete="address-line1" autocapitalize="words" maxlength="120">
+          <p class="cart-field-erro" id="cart-logradouro-erro" hidden></p>
         </div>
         <div class="cart-field-row">
           <div class="cart-field">
             <label for="cart-numero">Número</label>
-            <input id="cart-numero" name="numero" type="text" autocomplete="off" maxlength="20">
+            <input id="cart-numero" aria-describedby="cart-numero-erro" name="numero" type="text" autocomplete="off" maxlength="20">
+            <p class="cart-field-erro" id="cart-numero-erro" hidden></p>
           </div>
           <div class="cart-field">
             <label for="cart-complemento">Complemento</label>
@@ -121,16 +126,17 @@ preload_image_wide: /assets/bg-vela-larga.webp
         </div>
         <div class="cart-field">
           <label for="cart-bairro">Bairro</label>
-          <input id="cart-bairro" name="bairro" type="text" autocomplete="off" autocapitalize="words" maxlength="80">
+          <input id="cart-bairro" aria-describedby="cart-bairro-erro" name="bairro" type="text" autocomplete="off" autocapitalize="words" maxlength="80">
+          <p class="cart-field-erro" id="cart-bairro-erro" hidden></p>
         </div>
         <div class="cart-field-row">
           <div class="cart-field">
             <label for="cart-cidade">Cidade</label>
-            <input id="cart-cidade" name="cidade" type="text" autocomplete="off" autocapitalize="words" maxlength="80">
+            <input id="cart-cidade" aria-describedby="cart-cidade-uf-erro" name="cidade" type="text" autocomplete="off" autocapitalize="words" maxlength="80">
           </div>
           <div class="cart-field cart-field--uf">
             <label for="cart-uf">UF</label>
-            <select id="cart-uf" name="uf" autocomplete="off">
+            <select id="cart-uf" aria-describedby="cart-cidade-uf-erro" name="uf" autocomplete="off">
               <option value="">—</option>
               <option>AC</option><option>AL</option><option>AM</option><option>AP</option>
               <option>BA</option><option>CE</option><option>DF</option><option>ES</option>
@@ -142,6 +148,7 @@ preload_image_wide: /assets/bg-vela-larga.webp
             </select>
           </div>
         </div>
+        <p class="cart-field-erro" id="cart-cidade-uf-erro" hidden></p>
       </div>
     </form>
   </div>
@@ -165,9 +172,9 @@ preload_image_wide: /assets/bg-vela-larga.webp
         <dd id="cart-total">R$ 0</dd>
       </div>
     </dl>
+    <p class="cart-note">O pagamento abre no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
     <button type="submit" class="cart-checkout" id="cart-checkout" form="cart-dados">Pagar com Mercado Pago</button>
     <p class="cart-checkout-erro" id="cart-checkout-erro" role="alert" hidden></p>
-    <p class="cart-note">O pagamento abre no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
   </div>
 </aside>
 
