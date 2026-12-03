@@ -551,6 +551,49 @@ window.FoveoCart = (function () {
     el.setAttribute("aria-invalid", invalido ? "true" : "false");
   }
 
+  // Erro de validação ao lado do campo. O CEP usa o status do frete (já
+  // ligado por aria-describedby); os demais campos têm um <p> próprio.
+  function mostrarErroCampo(el, texto) {
+    if (!el) return;
+    if (el === dom.cep) {
+      mostrarStatus(texto, true);
+      if (dom.status) dom.status.setAttribute("data-validacao", "1");
+      return;
+    }
+    var alvo = dom.erroCampo && dom.erroCampo[el.id];
+    if (!alvo) return;
+    alvo.textContent = texto || "";
+    alvo.hidden = !texto;
+  }
+
+  function limparErroCampo(el) {
+    if (!el) return;
+    if (el === dom.cep) {
+      if (dom.status && dom.status.getAttribute("data-validacao")) esconderStatus();
+      return;
+    }
+    var alvo = dom.erroCampo && dom.erroCampo[el.id];
+    if (!alvo) return;
+    if (alvo === dom.erroCampo["cart-cidade"]) {
+      var outro = el === dom.cidade ? dom.uf : dom.cidade;
+      if (outro && outro.getAttribute("aria-invalid") === "true") return;
+    }
+    alvo.textContent = "";
+    alvo.hidden = true;
+  }
+
+  function rolarEFocar(el) {
+    if (!el || typeof el.focus !== "function") return;
+    el.focus({ preventScroll: true });
+    var reduzido = false;
+    try {
+      reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (e) {}
+    if (typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "center", behavior: reduzido ? "auto" : "smooth" });
+    }
+  }
+
   function lerCompradorDoForm() {
     if (!dom.nome) return;
     comprador = {
@@ -611,6 +654,7 @@ window.FoveoCart = (function () {
   function aoEditarComprador(evento) {
     var alvo = evento && evento.target;
     if (alvo && alvo.setAttribute) alvo.setAttribute("aria-invalid", "false");
+    limparErroCampo(alvo);
     mostrarErroCheckout("");
     if (alvo === dom.logradouro) enderecoAutomatico = false;
     if (alvo === dom.cidade || alvo === dom.uf) cidadeUfManual = true;
@@ -721,15 +765,14 @@ window.FoveoCart = (function () {
   function validarCheckout() {
     lerCompradorDoForm();
     var foco = null;
-    var mensagem = "";
 
     function falhar(el, texto) {
-      if (!mensagem) {
-        mensagem = texto;
-        foco = el;
-      }
+      if (!foco) foco = el;
       marcarInvalido(el, true);
+      mostrarErroCampo(el, texto);
     }
+
+    [dom.nome, dom.email, dom.telefone, dom.cep, dom.logradouro, dom.numero, dom.bairro, dom.cidade, dom.uf].forEach(limparErroCampo);
 
     marcarInvalido(dom.nome, false);
     marcarInvalido(dom.email, false);
@@ -768,9 +811,9 @@ window.FoveoCart = (function () {
       if (!/^[A-Z]{2}$/.test((comprador.uf || "").toUpperCase())) falhar(dom.uf, "Preencha o endereço de entrega.");
     }
 
-    if (mensagem) {
-      mostrarErroCheckout(mensagem);
-      if (foco && typeof foco.focus === "function") foco.focus();
+    if (foco) {
+      mostrarErroCheckout("");
+      rolarEFocar(foco);
       return null;
     }
     mostrarErroCheckout("");
@@ -1060,6 +1103,7 @@ window.FoveoCart = (function () {
   function mostrarStatus(texto, erro) {
     if (!dom || !dom.status) return;
     dom.status.hidden = false;
+    dom.status.removeAttribute("data-validacao");
     dom.status.textContent = texto;
     if (erro) dom.status.classList.add("is-erro");
     else dom.status.classList.remove("is-erro");
@@ -1068,6 +1112,7 @@ window.FoveoCart = (function () {
   function esconderStatus() {
     if (!dom || !dom.status) return;
     dom.status.hidden = true;
+    dom.status.removeAttribute("data-validacao");
     dom.status.textContent = "";
     dom.status.classList.remove("is-erro");
   }
@@ -1368,6 +1413,8 @@ window.FoveoCart = (function () {
     desenharTotaisVisiveis();
     sincronizarEndereco();
     invalidarChave();
+    marcarInvalido(dom.cep, false);
+    limparErroCampo(dom.cep);
     mostrarErroCheckout("");
     if (!entregaEhRetirada() && cepValido(cepInformado)) buscarViaCep();
     salvarEstado();
@@ -1415,6 +1462,16 @@ window.FoveoCart = (function () {
       status: document.getElementById("cart-frete-status"),
       opcoes: document.getElementById("cart-frete-opcoes"),
       freight: document.getElementById("cart-freight")
+    };
+    dom.erroCampo = {
+      "cart-nome": document.getElementById("cart-nome-erro"),
+      "cart-email": document.getElementById("cart-email-erro"),
+      "cart-telefone": document.getElementById("cart-telefone-erro"),
+      "cart-logradouro": document.getElementById("cart-logradouro-erro"),
+      "cart-numero": document.getElementById("cart-numero-erro"),
+      "cart-bairro": document.getElementById("cart-bairro-erro"),
+      "cart-cidade": document.getElementById("cart-cidade-uf-erro"),
+      "cart-uf": document.getElementById("cart-cidade-uf-erro")
     };
 
     catalogo = catalogoDoDom();
