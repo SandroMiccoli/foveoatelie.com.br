@@ -4,6 +4,10 @@ title: "Foveō Ateliê — Velas de massagem artesanais"
 description: "Velas de massagem artesanais feitas em Belo Horizonte. A coleção 2026 reúne três rituais de cuidado através do toque: Acolher, Despertar e Permanecer."
 preload_image: /assets/bg-vela-acesa.webp
 preload_image_wide: /assets/bg-vela-larga.webp
+preload_image_wide_sizes: 100vw
+preload_image_wide_srcset:
+  - { src: /assets/bg-vela-larga-1600.webp, w: 1600 }
+  - { src: /assets/bg-vela-larga.webp, w: 2400 }
 ---
 {%- assign c = site.data.colecao -%}
 {%- capture wa_geral -%}https://wa.me/{{ c.whatsapp }}?text={{ c.mensagem_geral | uri_escape | replace: '+', '%20' }}{%- endcapture -%}

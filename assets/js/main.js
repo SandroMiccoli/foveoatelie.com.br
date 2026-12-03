@@ -82,6 +82,7 @@
         analytics_storage: choice === "granted" ? "granted" : "denied"
       });
     }
+    if (choice === "granted" && typeof window.fvLoadGA === "function") window.fvLoadGA();
     barWasOpen = false;
     if (bar) bar.classList.remove("is-open");
     closePanel(false);
