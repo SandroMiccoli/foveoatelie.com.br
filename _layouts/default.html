@@ -85,7 +85,14 @@
   <link rel="preload" href="{{ page.preload_image | relative_url }}" as="image" type="image/webp" media="(max-width: 699px)" fetchpriority="high">
   {% endif %}
   {% if page.preload_image_wide %}
+  {%- if page.preload_image_wide_srcset %}
+  {%- capture wide_srcset -%}
+    {%- for item in page.preload_image_wide_srcset -%}{{ item.src | relative_url }} {{ item.w }}w{% unless forloop.last %}, {% endunless %}{%- endfor -%}
+  {%- endcapture %}
+  <link rel="preload" href="{{ page.preload_image_wide | relative_url }}" as="image" type="image/webp" imagesrcset="{{ wide_srcset }}" imagesizes="{{ page.preload_image_wide_sizes | default: '100vw' }}" media="(min-width: 700px)" fetchpriority="high">
+  {%- else %}
   <link rel="preload" href="{{ page.preload_image_wide | relative_url }}" as="image" type="image/webp" media="(min-width: 700px)" fetchpriority="high">
+  {%- endif %}
   {% endif %}
   <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
