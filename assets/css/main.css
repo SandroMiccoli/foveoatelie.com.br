@@ -3425,6 +3425,52 @@ body.cart-open {
   color: var(--paper-dim);
 }
 
+.cart-field-erro {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--stock-red);
+}
+
+.cart-field-erro[hidden],
+.cart-totals-row[hidden] {
+  display: none;
+}
+
+/* Gaveta aberta: a barra de cookies sai da frente (continua pendente em
+   .is-open e volta quando a gaveta fecha). */
+body.cart-open .fv-consent--bar {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .cart-drawer-foot {
+    padding: 0.7rem 1.35rem calc(0.8rem + env(safe-area-inset-bottom));
+    gap: 0.55rem;
+  }
+
+  .cart-totals {
+    gap: 0.2rem;
+  }
+
+  .cart-totals-row dd {
+    font-size: 0.95rem;
+  }
+
+  .cart-totals-row--total dd {
+    font-size: 1.25rem;
+  }
+
+  .cart-checkout {
+    min-height: 46px;
+  }
+
+  .cart-note {
+    font-size: 0.6875rem;
+    line-height: 1.4;
+  }
+}
+
 /* Botão "Adicionar à sacola" nos cards da coleção */
 .add-to-cart {
   display: inline-flex;
