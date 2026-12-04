@@ -216,6 +216,20 @@ export function telefoneMp(digitos: string): { area_code: string; number: string
   return { area_code: d.slice(0, 2), number: d.slice(2) };
 }
 
+// Só dígitos, se for um CPF válido (11 dígitos e os dois verificadores). Senão, null.
+export function cpfDigitos(valor: unknown): string | null {
+  if (typeof valor !== "string" || valor.length > 20) return null;
+  const d = valor.replace(/\D/g, "");
+  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return null;
+  for (const tamanho of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < tamanho; i++) soma += Number(d[i]) * (tamanho + 1 - i);
+    const resto = (soma * 10) % 11 % 10;
+    if (resto !== Number(d[tamanho])) return null;
+  }
+  return d;
+}
+
 export function manifestos(dataId: string | undefined, requestId: string | undefined, ts: string): string[] {
   const ids: Array<string | undefined> = [];
   if (dataId) {

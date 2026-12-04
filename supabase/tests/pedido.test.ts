@@ -9,6 +9,7 @@ import {
   diagnosticarAssinatura,
   centavosParaReais,
   checkoutUrlConfiavel,
+  cpfDigitos,
   dataPostagem,
   itensPagamento,
   manifestos,
@@ -160,4 +161,19 @@ test("assinatura do webhook confere o manifesto e o id em minúsculas", async ()
   assert.equal(diag.variantes.length, 2);
   assert.equal(diag.calculados8.length, 2);
   assert.equal(JSON.stringify(diag).includes(secret), false);
+});
+
+test("cpf só passa com 11 dígitos e verificadores certos", () => {
+  assert.equal(cpfDigitos("529.982.247-25"), "52998224725");
+  assert.equal(cpfDigitos("52998224725"), "52998224725");
+  assert.equal(cpfDigitos("111.444.777-35"), "11144477735");
+  assert.equal(cpfDigitos("529.982.247-24"), null);
+  assert.equal(cpfDigitos("529.982.247-15"), null);
+  assert.equal(cpfDigitos("111.111.111-11"), null);
+  assert.equal(cpfDigitos("00000000000"), null);
+  assert.equal(cpfDigitos("5299822472"), null);
+  assert.equal(cpfDigitos("529982247250"), null);
+  assert.equal(cpfDigitos(""), null);
+  assert.equal(cpfDigitos(undefined), null);
+  assert.equal(cpfDigitos(52998224725), null);
 });
