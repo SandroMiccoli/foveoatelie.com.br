@@ -3530,3 +3530,78 @@ body.cart-open .fv-consent--bar {
   }
 }
 
+
+/* Sacola: bolinha que voa até o ícone, pulso e "Continuar comprando" */
+.cart-fly-dot {
+  position: fixed;
+  z-index: 9500;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--copper);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.cart-toggle.is-pulse .cart-toggle-icon {
+  animation: cart-pulse 0.5s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+.cart-toggle-count.is-bump {
+  animation: cart-bump 0.5s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+@keyframes cart-pulse {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.22); }
+}
+
+@keyframes cart-bump {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.35); }
+}
+
+.add-to-cart.is-added {
+  background: transparent;
+  color: var(--copper);
+}
+
+.cart-continue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  border: 1px solid var(--copper);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--copper);
+  font-family: var(--sans);
+  font-size: var(--label);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.cart-continue:hover {
+  background: rgba(200, 116, 49, 0.1);
+}
+
+.cart-continue:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-toggle.is-pulse .cart-toggle-icon {
+    animation: none;
+  }
+  .cart-toggle-count.is-bump {
+    animation: cart-fade 0.3s ease;
+  }
+  @keyframes cart-fade {
+    from { opacity: 0.3; }
+    to { opacity: 1; }
+  }
+}
