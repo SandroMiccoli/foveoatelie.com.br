@@ -4,7 +4,7 @@
 import { aplicarOrderMercadoPago } from "../_shared/aplicar-order.ts";
 import { credenciaisSupabase } from "../_shared/frete.ts";
 import { json, cabecalhosCors, origemPermitida } from "../_shared/http.ts";
-import { linkRastreio, statusPublico } from "../_shared/etiquetas.ts";
+import { linkRastreio, limparRastreio, linksRastreio, statusPublico } from "../_shared/etiquetas.ts";
 import { checkoutUrlConfiavel, dataPostagem, numeroCurto, primeiroNome, retentativaDePagamento } from "../_shared/pedido.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
 
   const statusBruto = typeof row.status === "string" ? row.status : "";
   const status = STATUS.has(statusBruto) ? statusBruto : statusPublico(statusBruto);
-  const rastreio = typeof row.rastreio === "string" ? row.rastreio.replace(/[^A-Za-z0-9]/g, "") : "";
+  const rastreio = typeof row.rastreio === "string" ? limparRastreio(row.rastreio) : "";
   const freteRow = row.frete && typeof row.frete === "object" ? row.frete as Record<string, unknown> : {};
   const transportadora = typeof freteRow.transportadora === "string" ? freteRow.transportadora : "";
   const nome = typeof row.cliente_nome === "string" ? row.cliente_nome : "";
@@ -101,6 +101,7 @@ Deno.serve(async (req) => {
     checkout_url: retentativa ? checkoutParaRetentar(row) : null,
     rastreio: rastreio.length >= 4 ? rastreio : null,
     rastreio_url: rastreio.length >= 4 ? linkRastreio(transportadora, rastreio) : null,
+    rastreio_links: rastreio.length >= 4 ? linksRastreio(rastreio) : [],
   });
 });
 

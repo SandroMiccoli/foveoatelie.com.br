@@ -236,15 +236,18 @@
     rotulo.className = "pedido-nota";
     rotulo.textContent = "Rastreio " + dados.rastreio;
     bloco.appendChild(rotulo);
-    if (dados.rastreio_url) {
+    var links = dados.rastreio_links && dados.rastreio_links.length
+      ? dados.rastreio_links
+      : dados.rastreio_url ? [{ rotulo: "Acompanhar no Melhor Rastreio", url: dados.rastreio_url }] : [];
+    links.forEach(function (item) {
       var link = document.createElement("a");
       link.className = "cta";
-      link.href = dados.rastreio_url;
+      link.href = item.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = "Acompanhar na transportadora";
+      link.textContent = item.rotulo;
       bloco.appendChild(link);
-    }
+    });
     prazo.parentNode.insertBefore(bloco, prazo.nextSibling);
   }
 

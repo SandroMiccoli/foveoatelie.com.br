@@ -23,7 +23,7 @@ import {
   formatarVelas,
   chamarEtiquetas,
   linhasFalhasEtiquetas,
-  linkRastreio,
+  linksRastreio,
   notificarCliente,
   podeGerarEtiqueta,
   podeImprimirEtiqueta,
@@ -892,15 +892,15 @@ function painelDetalhe(pedido) {
           pedido.rastreio
             ? el("span", { class: "rastreio-valor" }, [
               el("span", { class: "codigo", text: pedido.rastreio }),
-              linkRastreio(frete.transportadora, pedido.rastreio)
-                ? el("a", {
+              ...linksRastreio(pedido.rastreio).map((l) =>
+                el("a", {
                   class: "rastreio-link",
-                  href: linkRastreio(frete.transportadora, pedido.rastreio),
+                  href: l.url,
                   target: "_blank",
                   rel: "noopener noreferrer",
-                  text: "Acompanhar",
+                  text: l.rotulo,
                 })
-                : null,
+              ),
             ])
             : tracoOu(""),
         )

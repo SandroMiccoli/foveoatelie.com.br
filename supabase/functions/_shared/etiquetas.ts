@@ -320,11 +320,12 @@ export function lerPedidoMe(body: unknown): {
   const status = typeof row.status === "string" ? row.status.trim().toLowerCase() : "";
   if (!status || status.length > 40) return null;
   const tracking = typeof row.tracking === "string" ? row.tracking : "";
+  const selfTracking = typeof row.self_tracking === "string" ? row.self_tracking : "";
   const protocolo = typeof row.protocol === "string" ? row.protocol.trim().slice(0, 40) : "";
   return {
     status,
     preco_centavos: reaisParaCentavos(row.price ?? row.custom_price),
-    rastreio: tracking.replace(/[^A-Za-z0-9]/g, "").slice(0, 40),
+    rastreio: limparRastreio(tracking || selfTracking),
     protocolo,
   };
 }
@@ -495,8 +496,10 @@ export function lerCarrinho(body: unknown): { id: string; protocolo: string; pre
   const id = idCarrinho(row.id);
   const protocolo = typeof row.protocol === "string" ? row.protocol.trim().slice(0, 40) : "";
   const preco = reaisParaCentavos(row.price ?? row.custom_price);
-  const bruto = typeof row.tracking === "string" ? row.tracking : "";
-  return { id, protocolo, preco_centavos: preco, rastreio: bruto.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) };
+  const trk = typeof row.tracking === "string" ? row.tracking : "";
+  const self = typeof row.self_tracking === "string" ? row.self_tracking : "";
+  const bruto = trk || self;
+  return { id, protocolo, preco_centavos: preco, rastreio: limparRastreio(bruto) };
 }
 
 // O texto do Melhor Envio vai para o log e para o painel. Ele pode repetir
@@ -565,10 +568,11 @@ export function lerRastreioGerado(body: unknown, ids: string[]): Map<string, str
     let bruto = "";
     if (typeof item === "string") bruto = item;
     else if (item && typeof item === "object") {
-      const tracking = (item as { tracking?: unknown }).tracking;
-      if (typeof tracking === "string") bruto = tracking;
+      const { tracking, self_tracking } = item as { tracking?: unknown; self_tracking?: unknown };
+      if (typeof tracking === "string" && tracking.trim()) bruto = tracking;
+      else if (typeof self_tracking === "string") bruto = self_tracking;
     }
-    const code = bruto.replace(/[^A-Za-z0-9]/g, "").slice(0, 40);
+    const code = limparRastreio(bruto);
     if (code.length >= 4) mapa.set(id, code);
   }
   return mapa;
@@ -654,7 +658,7 @@ export function lerEventoMe(corpo: unknown): EventoMe | null {
     id,
     status,
     protocolo,
-    rastreio: (tracking || selfTracking).replace(/[^A-Za-z0-9]/g, "").slice(0, 40),
+    rastreio: limparRastreio(tracking || selfTracking),
   };
 }
 
@@ -701,23 +705,37 @@ export async function assinaturaMelhorEnvio(
   return false;
 }
 
-export function linkRastreio(transportadora: string, codigo: string): string | null {
-  const code = codigo.replace(/[^A-Za-z0-9]/g, "");
-  if (code.length < 4 || code.length > 40) return null;
-  const nome = transportadora.toLowerCase();
-  if (nome.includes("correio")) {
-    return "https://rastreamento.correios.com.br/app/index.php?objetos=" + code;
-  }
-  if (nome.includes("jadlog")) return "https://www.jadlog.com.br/tracking?cte=" + code;
-  if (nome.includes("azul")) {
-    return "https://www.azulcargoexpress.com.br/Rastreio/Rastreio/Rastrear?codigo=" + code;
-  }
-  if (nome.includes("loggi")) return "https://www.loggi.com/rastreador/" + code;
-  if (nome.includes("latam")) return "https://www.latamcargo.com/en/track-shipment?trackingNumber=" + code;
-  if (nome.includes("j&t") || nome.includes("jet")) {
-    return "https://www.jtexpress.com.br/trajectoryQuery?waybillNo=" + code;
-  }
-  return "https://www.melhorrastreio.com.br/rastreio/" + code;
+export function limparRastreio(bruto: unknown): string {
+  return typeof bruto === "string" ? bruto.trim().replace(/[^A-Za-z0-9-]/g, "").slice(0, 40) : "";
+}
+
+export function ehCodigoCorreios(codigo: string): boolean {
+  return /^[A-Za-z]{2}[A-Za-z0-9]{9}BR$/i.test(codigo.trim());
+}
+
+export type LinkRastreio = { rotulo: string; url: string };
+
+export function urlCorreios(codigo: string): string {
+  return "https://rastreamento.correios.com.br/app/index.php?objetos=" + encodeURIComponent(codigo);
+}
+
+export function urlMelhorRastreio(codigo: string): string {
+  return "https://www.melhorrastreio.com.br/rastreio/" + encodeURIComponent(codigo);
+}
+
+// Cliente: Correios só com código em formato Correios; Melhor Rastreio sempre.
+export function linksRastreio(codigo: string, admin = false): LinkRastreio[] {
+  const code = limparRastreio(codigo);
+  if (code.length < 4) return [];
+  const links: LinkRastreio[] = [];
+  if (admin || ehCodigoCorreios(code)) links.push({ rotulo: "Acompanhar nos Correios", url: urlCorreios(code) });
+  links.push({ rotulo: "Acompanhar no Melhor Rastreio", url: urlMelhorRastreio(code) });
+  return links;
+}
+
+export function linkRastreio(_transportadora: string, codigo: string): string | null {
+  const links = linksRastreio(codigo);
+  return links[0]?.url ?? null;
 }
 
 export function credencialRastreio(

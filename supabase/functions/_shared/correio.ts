@@ -1,7 +1,7 @@
 // E-mail da cliente. O HTML é puro; o SMTP fica em smtp.ts.
 // Um evento por pedido: pagamento confirmado, enviado, entregue, pronto para retirada.
 
-import { linkRastreio, type EventoEmail } from "./etiquetas.ts";
+import { linksRastreio, type EventoEmail } from "./etiquetas.ts";
 
 export type { EventoEmail };
 import { centavosParaReais, proximaQuartaPostagem } from "./pedido.ts";
@@ -100,8 +100,7 @@ export function textoEmail(dados: DadosEmail): string {
     linhas.push("O pedido " + codigo + " foi postado.");
     if (dados.rastreio) {
       linhas.push("Rastreio: " + dados.rastreio);
-      const link = linkRastreio(dados.transportadora, dados.rastreio);
-      if (link) linhas.push(link);
+      for (const l of linksRastreio(dados.rastreio)) linhas.push(l.rotulo + ": " + l.url);
     }
   } else if (dados.evento === "entregue") {
     linhas.push("O pedido " + codigo + " foi entregue.");
@@ -150,16 +149,16 @@ export function htmlEmail(dados: DadosEmail): string {
     miolo += "<p style=\"margin:0;color:" + COR.baço + ";font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;\">" +
       escapar(frasePosPagamento(dados)) + "</p>";
   } else if (dados.evento === "enviado") {
-    const link = dados.rastreio ? linkRastreio(dados.transportadora, dados.rastreio) : null;
+    const links = dados.rastreio ? linksRastreio(dados.rastreio) : [];
     miolo += "<p style=\"margin:0 0 12px;color:" + COR.papel + ";font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;\">" +
       escapar(ola) + " O pedido " + escapar(codigo) + " foi postado.</p>";
     if (dados.rastreio) {
       miolo += "<p style=\"margin:0 0 12px;color:" + COR.papel + ";font-family:Arial,Helvetica,sans-serif;font-size:16px;\">Rastreio <strong style=\"letter-spacing:0.04em;\">" +
         escapar(dados.rastreio) + "</strong></p>";
     }
-    if (link) {
-      miolo += "<p style=\"margin:16px 0 0;\"><a href=\"" + escapar(link) + "\" style=\"color:" + COR.cobre +
-        ";font-family:Arial,Helvetica,sans-serif;font-size:15px;\">Acompanhar na transportadora</a></p>";
+    for (const l of links) {
+      miolo += "<p style=\"margin:16px 0 0;\"><a href=\"" + escapar(l.url) + "\" style=\"color:" + COR.cobre +
+        ";font-family:Arial,Helvetica,sans-serif;font-size:15px;\">" + escapar(l.rotulo) + "</a></p>";
     }
   } else if (dados.evento === "entregue") {
     miolo += "<p style=\"margin:0 0 12px;color:" + COR.papel + ";font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;\">" +

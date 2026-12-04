@@ -103,12 +103,15 @@
       var rastreio = el("p", { class: "rastreio" }, "Rastreio " + dados.rastreio);
       resultado.appendChild(rastreio);
     }
-    if (dados.rastreio_url) {
-      var link = el("a", { href: dados.rastreio_url, target: "_blank", rel: "noopener noreferrer" }, "Acompanhar na transportadora");
+    var links = dados.rastreio_links && dados.rastreio_links.length
+      ? dados.rastreio_links
+      : dados.rastreio_url ? [{ rotulo: "Acompanhar no Melhor Rastreio", url: dados.rastreio_url }] : [];
+    links.forEach(function (item) {
+      var link = el("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.rotulo);
       var p = document.createElement("p");
       p.appendChild(link);
       resultado.appendChild(p);
-    }
+    });
   }
 
   if (!form || !script) return;

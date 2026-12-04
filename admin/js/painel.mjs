@@ -334,7 +334,7 @@ export function normalizarPedido(row) {
     pago_em: typeof row.pago_em === "string" ? row.pago_em : "",
     me_order_id: textoOuVazio(row.me_order_id),
     me_protocolo: textoOuVazio(row.me_protocolo),
-    rastreio: textoOuVazio(row.rastreio).replace(/[^A-Za-z0-9]/g, ""),
+    rastreio: limparRastreio(row.rastreio),
     me_status: textoOuVazio(row.me_status).toLowerCase(),
     me_preco_centavos: centavosOuNulo(row.me_preco_centavos),
     etiqueta_em: typeof row.etiqueta_em === "string" ? row.etiqueta_em : "",
@@ -466,23 +466,23 @@ export function telefoneParaWa(telefone) {
   return "";
 }
 
-export function linkRastreio(transportadora, codigo) {
-  const code = String(codigo || "").replace(/[^A-Za-z0-9]/g, "");
-  if (code.length < 4 || code.length > 40) return "";
-  const nome = String(transportadora || "").toLowerCase();
-  if (nome.includes("correio")) {
-    return "https://rastreamento.correios.com.br/app/index.php?objetos=" + code;
-  }
-  if (nome.includes("jadlog")) return "https://www.jadlog.com.br/tracking?cte=" + code;
-  if (nome.includes("azul")) {
-    return "https://www.azulcargoexpress.com.br/Rastreio/Rastreio/Rastrear?codigo=" + code;
-  }
-  if (nome.includes("loggi")) return "https://www.loggi.com/rastreador/" + code;
-  if (nome.includes("latam")) return "https://www.latamcargo.com/en/track-shipment?trackingNumber=" + code;
-  if (nome.includes("j&t") || nome.includes("jet")) {
-    return "https://www.jtexpress.com.br/trajectoryQuery?waybillNo=" + code;
-  }
-  return "https://www.melhorrastreio.com.br/rastreio/" + code;
+export function limparRastreio(bruto) {
+  return String(bruto || "").trim().replace(/[^A-Za-z0-9-]/g, "").slice(0, 40);
+}
+
+export function linksRastreio(codigo) {
+  const code = limparRastreio(codigo);
+  if (code.length < 4) return [];
+  return [
+    {
+      rotulo: "Acompanhar nos Correios",
+      url: "https://rastreamento.correios.com.br/app/index.php?objetos=" + encodeURIComponent(code),
+    },
+    {
+      rotulo: "Acompanhar no Melhor Rastreio",
+      url: "https://www.melhorrastreio.com.br/rastreio/" + encodeURIComponent(code),
+    },
+  ];
 }
 
 const ROTULO_ME = {

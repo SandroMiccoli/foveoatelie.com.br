@@ -27,6 +27,10 @@ import {
   lerRemetente,
   linhaDoTempo,
   linkRastreio,
+  linksRastreio,
+  ehCodigoCorreios,
+  lerPedidoMe,
+  lerRastreioGerado,
   uuidPedido,
   montarCarrinho,
   ipClienteRastreio,
@@ -459,6 +463,24 @@ test("postagem vira enviado e entrega vira entregue", () => {
   assert.equal(emailDoEvento("order.generated"), null);
   assert.equal(linkRastreio("Correios", "AA123456789BR"), "https://rastreamento.correios.com.br/app/index.php?objetos=AA123456789BR");
   assert.match(linkRastreio("Outra", "XYZ1234") || "", /melhorrastreio\.com\.br/);
+});
+
+test("rastreio guarda hífen como o Melhor Envio manda e cai no self_tracking", () => {
+  const ev = lerEventoMe({
+    event: "order.posted",
+    data: { id: "abc12345-6789-aaaa", status: "posted", tracking: null, self_tracking: " LGI-ME262H5H7S2BR " },
+  });
+  assert.equal(ev?.rastreio, "LGI-ME262H5H7S2BR");
+  const vazio = lerEventoMe({ event: "order.posted", data: { id: "abc12345-6789-aaaa", tracking: null, self_tracking: null } });
+  assert.equal(vazio?.rastreio, "");
+  assert.equal(lerPedidoMe({ status: "posted", tracking: "LGI-ME262H5H7S2BR" })?.rastreio, "LGI-ME262H5H7S2BR");
+  assert.equal(lerPedidoMe({ status: "posted", tracking: "", self_tracking: "ME220021P96BR" })?.rastreio, "ME220021P96BR");
+  assert.equal(lerCarrinho({ id: "abc12345-6789-aaaa", tracking: "AA123456789BR" })?.rastreio, "AA123456789BR");
+  assert.equal(lerRastreioGerado({ x1: { tracking: "LGI-ME262H5H7S2BR" } }, ["x1"]).get("x1"), "LGI-ME262H5H7S2BR");
+  assert.equal(ehCodigoCorreios("AA123456789BR"), true);
+  assert.equal(ehCodigoCorreios("LGI-ME262H5H7S2BR"), false);
+  assert.deepEqual(linksRastreio("LGI-ME262H5H7S2BR").map((l) => l.rotulo), ["Acompanhar no Melhor Rastreio"]);
+  assert.deepEqual(linksRastreio("AA123456789BR").map((l) => l.rotulo), ["Acompanhar nos Correios", "Acompanhar no Melhor Rastreio"]);
 });
 
 test("rastreio público exige código e e-mail ou CPF, e os dois quando os dois vêm", () => {

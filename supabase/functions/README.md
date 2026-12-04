@@ -308,3 +308,23 @@ Uma migration, o arquivo inteiro, uma vez, no SQL editor, depois da de 27/11. N�
 - Backfill dos movimentos antigos sem pedido: o caso do pedido `261127001` e os que casam com segurança por instante, produto e quantidade.
 
 Nenhuma Edge Function muda. Sem deploy.
+
+## Rastreio dos Correios (Melhor Envio)
+
+Fontes: [Webhooks](https://docs.melhorenvio.com.br/docs/webhooks),
+[Listar informações de uma etiqueta](https://docs.melhorenvio.com.br/reference/listar-informacoes-de-uma-etiqueta),
+[Pesquisar etiqueta](https://docs.melhorenvio.com.br/reference/pesquisar-etiqueta).
+
+- O código vem em `tracking` (rastreio da transportadora) e `self_tracking`. Lemos `tracking` e,
+  se vazio, `self_tracking`. O código é guardado como chega (trim, só `[A-Za-z0-9-]`, até 40).
+- Nos Correios o código tem formato `AA123456789BR` (a doc mostra também `ME220021P96BR`).
+  Outras transportadoras podem trazer hífen (ex.: `LGI-ME262H5H7S2BR`).
+- Segundo a doc, `tracking` pode vir `null` no `order.posted` e demorar até 1 dia útil após a postagem.
+- Preenchimento tardio: `aplicar_evento_melhor_envio` mantém o rastreio já gravado quando o evento vem sem
+  código e grava o código novo quando um evento seguinte (ex.: `order.delivered`) o traz. A rota
+  `shipment/generate` e a conferência da etiqueta também leem o código. Se o e-mail "enviado" sair sem
+  código, o pedido fica sem rastreio até o próximo evento ou até a conferência da etiqueta no painel.
+- Links: Correios `https://rastreamento.correios.com.br/app/index.php?objetos=<código>` só preenche o campo
+  (a página exige o captcha); o código aparece ao lado para copiar. Melhor Rastreio
+  `https://www.melhorrastreio.com.br/rastreio/<código>`. Cliente: link dos Correios só se o código tem formato
+  Correios; Melhor Rastreio sempre. Painel: os dois.

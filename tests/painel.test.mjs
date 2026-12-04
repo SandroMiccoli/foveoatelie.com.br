@@ -15,7 +15,8 @@ import {
   lerSessao,
   linkWhatsApp,
   formatarTelefone,
-  linkRastreio,
+  linksRastreio,
+  limparRastreio,
   linhasFalhasEtiquetas,
   podeGerarEtiqueta,
   podeImprimirEtiqueta,
@@ -927,8 +928,13 @@ test("etiqueta só para envio pago, e o rastreio aponta a transportadora", () =>
   assert.equal(precisaConferirEtiqueta(conferir), true);
   assert.equal(podeGerarEtiqueta(conferir), false);
   assert.equal(rotuloMeStatus("precisa_conferir"), "Precisa conferir");
-  assert.match(linkRastreio("Correios", "AA123456789BR"), /correios\.com\.br/);
-  assert.match(linkRastreio("Jadlog", "JAD1234"), /jadlog\.com\.br/);
+  const links = linksRastreio("LGI-ME262H5H7S2BR");
+  assert.deepEqual(links.map((l) => l.rotulo), ["Acompanhar nos Correios", "Acompanhar no Melhor Rastreio"]);
+  assert.equal(links[0].url, "https://rastreamento.correios.com.br/app/index.php?objetos=LGI-ME262H5H7S2BR");
+  assert.equal(links[1].url, "https://www.melhorrastreio.com.br/rastreio/LGI-ME262H5H7S2BR");
+  assert.deepEqual(linksRastreio("abc"), []);
+  assert.equal(limparRastreio(" LGI-ME262H5H7S2BR \n"), "LGI-ME262H5H7S2BR");
+  assert.equal(limparRastreio("AA 123.456.789 BR"), "AA123456789BR");
   assert.equal(rotuloMeStatus("posted"), "Postada");
   assert.equal(rotuloOrigem("melhor_envio"), "Melhor Envio");
 });
