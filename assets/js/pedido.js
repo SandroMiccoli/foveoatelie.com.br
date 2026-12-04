@@ -110,6 +110,7 @@
     if (esvaziou) return;
     esvaziou = true;
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    try { localStorage.removeItem("foveo-pedido-aberto-v1"); } catch (e) {}
   }
 
   function linha(rotulo, valor, destaque) {
