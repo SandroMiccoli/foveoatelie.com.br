@@ -3539,7 +3539,6 @@ body.cart-open .fv-consent--bar {
   height: 14px;
   border-radius: 50%;
   background: var(--copper);
-  box-shadow: 0 0 0 3px rgba(200, 116, 49, 0.25), 0 4px 12px rgba(200, 116, 49, 0.5);
   pointer-events: none;
   will-change: transform;
 }

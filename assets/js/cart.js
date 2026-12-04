@@ -571,7 +571,7 @@ window.FoveoCart = (function () {
     }
     bola.style.left = x0 + "px";
     bola.style.top = y0 + "px";
-    var anim = bola.animate(quadros, { duration: 720, easing: "cubic-bezier(0.45, 0, 0.2, 1)", fill: "forwards" });
+    var anim = bola.animate(quadros, { duration: 1000, easing: "cubic-bezier(0.45, 0, 0.2, 1)", fill: "forwards" });
     var fim = function () {
       if (bola.parentNode) bola.parentNode.removeChild(bola);
       pulsarSacola();
@@ -587,7 +587,7 @@ window.FoveoCart = (function () {
     window.setTimeout(function () {
       btn.classList.remove("is-added");
       if (!btn.disabled && btn.textContent === "Adicionada") btn.textContent = "Adicionar à sacola";
-    }, 1600);
+    }, 2000);
   }
 
   function sincronizarBotoesAdicionar() {
