@@ -15,7 +15,7 @@ import {
   entrar,
   filtrarPedidos,
   filtrosVazios,
-  formatarCpf,
+  mascararCpf,
   formatarData,
   formatarEnderecoCompleto,
   formatarPreco,
@@ -43,6 +43,7 @@ import {
   mensagemCancelar,
   mensagemDeAcao,
   mensagemDePedidos,
+  mensagemDeResposta,
   mensagemJaReembolsado,
   mensagemReembolsar,
   nivelStatus,
@@ -93,12 +94,14 @@ import {
   rotuloRail,
   rotuloStatus,
   sair,
+  salvarCpfPedido,
   salvarNotasPedido,
   serieVendas,
   sessaoPrecisaRenovar,
   tituloDaRota,
   validarAjuste,
   validarEntrada,
+  validarCpf,
   validarMotivo,
   validarPeriodo,
 } from "./painel.mjs";
@@ -120,6 +123,9 @@ let avisoPedido = "";
 let confirmacao = null;
 let etiquetasUi = null;
 let notasRascunho = "";
+let cpfEditando = false;
+let cpfRascunho = "";
+let cpfErro = "";
 let railEstado = RAIL_AUTO;
 let railHoverTimer = 0;
 const RAIL_HOVER_MS = 300;
@@ -487,6 +493,7 @@ function limparSobrepostos() {
   avisoPedido = "";
   confirmacao = null;
   notasRascunho = "";
+  fecharCpf();
   velaAbertaId = "";
   clienteAbertoChave = "";
   movimentosAbertos = [];
@@ -741,6 +748,40 @@ function tracoOu(texto) {
   return el("span", { text: texto || "—" });
 }
 
+function valorCpf(pedido) {
+  if (!cpfEditando) {
+    return el("span", { class: "cpf-valor" }, [
+      el("span", { text: mascararCpf(pedido.cliente_cpf) || "—" }),
+      el("button", {
+        type: "button",
+        class: "botao-texto",
+        "data-editar-cpf": pedido.id,
+        text: pedido.cliente_cpf ? "Trocar" : "Adicionar CPF",
+      }),
+    ]);
+  }
+  return el("form", { id: "form-cpf", class: "cpf-form", "data-pedido-id": pedido.id, novalidate: "novalidate" }, [
+    el("input", {
+      id: "cpf-pedido",
+      name: "cpf",
+      type: "text",
+      inputmode: "numeric",
+      autocomplete: "off",
+      maxlength: "14",
+      placeholder: "000.000.000-00",
+      "aria-label": "CPF da cliente",
+      "aria-invalid": cpfErro ? "true" : null,
+      "aria-describedby": cpfErro ? "cpf-erro" : null,
+      value: cpfRascunho,
+    }),
+    cpfErro ? el("p", { id: "cpf-erro", class: "alerta", role: "alert", text: cpfErro }) : null,
+    el("div", { class: "confirmacao-acoes" }, [
+      el("button", { type: "submit", class: "botao botao-secundario", text: "Salvar CPF" }),
+      el("button", { type: "button", class: "botao-texto", "data-cancelar-cpf": "1", text: "Cancelar" }),
+    ]),
+  ]);
+}
+
 function painelDetalhe(pedido) {
   if (!pedido) return null;
   const telefoneFmt = formatarTelefone(pedido.cliente_telefone);
@@ -819,7 +860,7 @@ function painelDetalhe(pedido) {
       campoDetalhe("Cliente", tracoOu(pedido.cliente_nome)),
       campoDetalhe("WhatsApp", waValor),
       campoDetalhe("E-mail", tracoOu(pedido.cliente_email)),
-      campoDetalhe("CPF", tracoOu(pedido.cliente_cpf ? formatarCpf(pedido.cliente_cpf) : "")),
+      campoDetalhe("CPF", valorCpf(pedido)),
       campoDetalhe(
         "Entrega",
         pedido.entrega_tipo === "retirada"
@@ -1221,6 +1262,7 @@ function fecharDetalhe() {
   avisoPedido = "";
   confirmacao = null;
   notasRascunho = "";
+  fecharCpf();
   sincronizarSobreposto();
   pintarRegiao();
 }
@@ -1237,6 +1279,7 @@ async function abrirPedido(id) {
   avisoPedido = "";
   confirmacao = null;
   notasRascunho = pedido.notas_internas || "";
+  fecharCpf();
   historicoAberto = [];
   document.body.classList.add("detalhe-aberto");
   pintarRegiao();
@@ -1406,6 +1449,16 @@ function pintarRegiaoClientes() {
       if (selecao != null && novo.setSelectionRange) novo.setSelectionRange(selecao, selecao);
     }
   }
+}
+
+async function comSessaoRenovada(chamar) {
+  const resposta = await chamar(sessao.access_token);
+  if (resposta.ok || resposta.rede || resposta.status !== 401) return resposta;
+  const renovada = await renovar(config, sessao, fetch, Date.now());
+  if (!renovada.ok) return resposta;
+  sessao = renovada.sessao;
+  gravarSessao(localStorage, sessao);
+  return chamar(sessao.access_token);
 }
 
 async function renovarSePreciso(resposta) {
@@ -1852,6 +1905,7 @@ function fecharCliente() {
   avisoPedido = "";
   confirmacao = null;
   notasRascunho = "";
+  fecharCpf();
   sincronizarSobreposto();
   pintarRegiaoClientes();
 }
@@ -2247,7 +2301,7 @@ async function abrirResumoEtiquetas(pedidoId) {
   pintarRegiao();
   const corpo = { acao: "resumo" };
   if (pedidoId) corpo.pedido_ids = [pedidoId];
-  const resposta = await chamarEtiquetas(config, sessao.access_token, corpo, fetch);
+  const resposta = await comSessaoRenovada((token) => chamarEtiquetas(config, token, corpo, fetch));
   if (!resposta.ok) {
     etiquetasUi = {
       fase: "erro",
@@ -2255,7 +2309,7 @@ async function abrirResumoEtiquetas(pedidoId) {
       titulo: tituloEtiquetasLote(pedidoId, null),
       mensagem: resposta.rede
         ? "Não consegui falar com o servidor. Tente de novo."
-        : mensagemDeAcao(resposta.body, "Não consegui montar o resumo."),
+        : mensagemDeResposta(resposta, "Não consegui montar o resumo."),
     };
     pintarRegiao();
     return;
@@ -2284,7 +2338,7 @@ async function comprarEtiquetas() {
   etiquetasUi = { fase: "comprando", pedidoId, titulo };
   pintarRegiao();
   const corpo = { acao: "comprar", pedido_ids: ids };
-  const resposta = await chamarEtiquetas(config, sessao.access_token, corpo, fetch);
+  const resposta = await comSessaoRenovada((token) => chamarEtiquetas(config, token, corpo, fetch));
   if (!resposta.ok) {
     etiquetasUi = {
       fase: "erro",
@@ -2292,7 +2346,7 @@ async function comprarEtiquetas() {
       titulo,
       mensagem: resposta.rede
         ? "Não consegui falar com o servidor. Abra o pedido e confira antes de comprar de novo."
-        : mensagemDeAcao(resposta.body, "Não comprei as etiquetas."),
+        : mensagemDeResposta(resposta, "Não comprei as etiquetas."),
     };
     pintarRegiao();
     return;
@@ -2316,13 +2370,13 @@ async function conferirEtiqueta(pedidoId) {
   if (!pedidoId) return;
   avisoPedido = "Conferindo a etiqueta no Melhor Envio.";
   pintarRegiao();
-  const resposta = await chamarEtiquetas(config, sessao.access_token, {
+  const resposta = await comSessaoRenovada((token) => chamarEtiquetas(config, token, {
     acao: "reconciliar",
     pedido_ids: [pedidoId],
-  }, fetch);
+  }, fetch));
   avisoPedido = resposta.rede
     ? "Não consegui falar com o servidor. A etiqueta continua como está."
-    : mensagemDeAcao(resposta.body, "Não conferi a etiqueta.");
+    : mensagemDeResposta(resposta, "Não conferi a etiqueta.");
   await carregarPedidos();
   const hist = await listarHistorico(config, sessao.access_token, pedidoId, fetch);
   if (hist.ok) historicoAberto = hist.linhas;
@@ -2340,14 +2394,14 @@ async function imprimirEtiquetas(formato, pedidoId) {
   pintarRegiao();
   const corpo = { acao: "imprimir", formato };
   if (ids) corpo.pedido_ids = ids;
-  const resposta = await chamarEtiquetas(config, sessao.access_token, corpo, fetch);
+  const resposta = await comSessaoRenovada((token) => chamarEtiquetas(config, token, corpo, fetch));
   if (!resposta.ok || !resposta.body || !resposta.body.url) {
     etiquetasUi = {
       fase: "erro",
       titulo,
       mensagem: resposta.rede
         ? "Não consegui falar com o servidor."
-        : mensagemDeAcao(resposta.body, "Não consegui o PDF."),
+        : mensagemDeResposta(resposta, "Não consegui o PDF."),
     };
     pintarRegiao();
     return;
@@ -2511,6 +2565,65 @@ async function aplicarNotas(pedidoId) {
   if (pedido) pedido.notas_internas = notas;
   avisoPedido = "";
   pintarRegiao();
+}
+
+function fecharCpf() {
+  cpfEditando = false;
+  cpfRascunho = "";
+  cpfErro = "";
+}
+
+function focarCpf(seletor) {
+  const alvo = document.querySelector(seletor);
+  if (alvo) alvo.focus();
+}
+
+function editarCpf() {
+  cpfEditando = true;
+  cpfRascunho = "";
+  cpfErro = "";
+  pintarRegiao();
+  focarCpf("#cpf-pedido");
+}
+
+function cancelarCpf() {
+  fecharCpf();
+  pintarRegiao();
+  focarCpf("[data-editar-cpf]");
+}
+
+async function aplicarCpf(form) {
+  const pedidoId = form.getAttribute("data-pedido-id");
+  cpfRascunho = form.cpf.value;
+  const validado = validarCpf(cpfRascunho);
+  if (!validado.ok) {
+    cpfErro = validado.mensagem;
+    pintarRegiao();
+    focarCpf("#cpf-pedido");
+    return;
+  }
+  const botao = form.querySelector("[type=submit]");
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = "Salvando…";
+  }
+  const resultado = await comSessaoRenovada((token) =>
+    salvarCpfPedido(config, token, pedidoId, validado.cpf, fetch)
+  );
+  if (pedidoAbertoId !== pedidoId) return;
+  if (!resultado.ok) {
+    cpfErro = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeResposta(resultado, "Não foi possível salvar o CPF.");
+    pintarRegiao();
+    focarCpf("#cpf-pedido");
+    return;
+  }
+  const pedido = pedidosBrutos.find((p) => p.id === pedidoId);
+  if (pedido) pedido.cliente_cpf = validado.cpf;
+  fecharCpf();
+  pintarRegiao();
+  focarCpf("[data-editar-cpf]");
 }
 
 app.addEventListener("click", (event) => {
@@ -2796,6 +2909,14 @@ app.addEventListener("click", (event) => {
       return;
     }
   }
+  if (event.target.closest("[data-editar-cpf]")) {
+    editarCpf();
+    return;
+  }
+  if (event.target.closest("[data-cancelar-cpf]")) {
+    cancelarCpf();
+    return;
+  }
   const salvarNotas = event.target.closest("[data-salvar-notas]");
   if (salvarNotas) {
     aplicarNotas(salvarNotas.getAttribute("data-salvar-notas"));
@@ -2890,6 +3011,10 @@ app.addEventListener("input", (event) => {
     notasRascunho = event.target.value;
     return;
   }
+  if (event.target && event.target.id === "cpf-pedido") {
+    cpfRascunho = event.target.value;
+    return;
+  }
   if (event.target && event.target.id === "entrada-quantidade") {
     rascunhoQuantidade = event.target.value;
     return;
@@ -2936,6 +3061,11 @@ app.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
+    if (cpfEditando && event.target.id === "cpf-pedido") {
+      event.preventDefault();
+      cancelarCpf();
+      return;
+    }
     if (etiquetasUi && etiquetasUi.fase !== "comprando" && etiquetasUi.fase !== "imprimindo") {
       event.preventDefault();
       etiquetasUi = null;
@@ -3003,6 +3133,11 @@ app.addEventListener("submit", (event) => {
       respostasConfirmacao = null;
     }
     pintarRegiaoRespostas();
+    return;
+  }
+  if (form.id === "form-cpf") {
+    event.preventDefault();
+    aplicarCpf(form);
     return;
   }
   if (form.id === "form-entrada") {

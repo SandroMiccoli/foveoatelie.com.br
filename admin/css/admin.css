@@ -933,6 +933,21 @@ td[data-campo="entrega"] {
   width: 100%;
 }
 
+.cpf-valor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+}
+
+.cpf-form .alerta {
+  margin-top: 0.5rem;
+}
+
+.cpf-form .botao {
+  margin-top: 0;
+}
+
 .acoes-etiquetas {
   display: flex;
   flex-direction: column;

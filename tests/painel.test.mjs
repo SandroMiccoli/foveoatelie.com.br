@@ -91,6 +91,10 @@ import {
   normalizarResposta,
   resumoRespostas,
   validarPeriodoFeedback,
+  mascararCpf,
+  mensagemDeResposta,
+  salvarCpfPedido,
+  validarCpf,
 } from "../admin/js/painel.mjs";
 
 test("só o e-mail do ateliê administra", () => {
@@ -1258,6 +1262,61 @@ test("marcarEmbalado chama a RPC e a lista filtra no servidor", async () => {
   assert.match(chamadas[2].body, /"p_pedido_id":"abc"/);
   assert.equal(mensagemDeAcao({ erro: "nao_embalavel" }), "Só pedido pago, ainda não enviado, pode ser marcado como embalado.");
   assert.equal(ROTAS["/embalar"], "embalar");
+});
+
+test("CPF aceita com ou sem máscara, confere os dígitos e aparece mascarado", () => {
+  assert.deepEqual(validarCpf("529.982.247-25"), { ok: true, cpf: "52998224725" });
+  assert.deepEqual(validarCpf(" 52998224725 "), { ok: true, cpf: "52998224725" });
+  assert.deepEqual(validarCpf("123.456.789-09"), { ok: true, cpf: "12345678909" });
+  assert.equal(validarCpf("").ok, false);
+  assert.equal(validarCpf("5299822472").mensagem, "O CPF tem 11 números.");
+  assert.equal(validarCpf("529.982.247-24").ok, false);
+  assert.equal(validarCpf("111.111.111-11").ok, false);
+  assert.equal(mascararCpf("12345678909"), "***.456.789-**");
+  assert.equal(mascararCpf(""), "");
+  assert.equal(mensagemDeAcao({ ok: false, erro: "cpf_invalido" }), "Esse CPF não é válido. Confira os números.");
+});
+
+test("salvar CPF chama a RPC do admin só com os dígitos", async () => {
+  const chamadas = [];
+  const fetchSpy = async (url, init) => {
+    chamadas.push({ url, init });
+    return resposta(200, { ok: true });
+  };
+  const cfg = { url: "https://exemplo.supabase.co", anonKey: "anon" };
+  const r = await salvarCpfPedido(cfg, "tok", "abc", "12345678909", fetchSpy);
+  assert.equal(r.ok, true);
+  assert.match(chamadas[0].url, /rpc\/admin_salvar_cpf_pedido$/);
+  assert.equal(chamadas[0].init.method, "POST");
+  assert.equal(chamadas[0].init.headers.Authorization, "Bearer tok");
+  assert.deepEqual(JSON.parse(chamadas[0].init.body), { p_pedido_id: "abc", p_cpf: "12345678909" });
+});
+
+test("401 do gateway vira sessão expirada, sem o texto em inglês", () => {
+  const gateway = { ok: false, status: 401, body: { code: "UNAUTHORIZED_ASYMMETRIC_JWT", message: "Invalid JWT" } };
+  assert.equal(mensagemDeResposta(gateway, "Não consegui montar o resumo."), "A sessão expirou. Entre de novo.");
+  const postgrest = { ok: false, status: 401, body: { code: "PGRST301", message: "JWT expired" } };
+  assert.equal(mensagemDeResposta(postgrest, "Não foi possível salvar o CPF."), "A sessão expirou. Entre de novo.");
+  const outro = { ok: false, status: 500, body: { message: "Internal Server Error" } };
+  assert.equal(mensagemDeResposta(outro, "Não consegui montar o resumo."), "Não consegui montar o resumo.");
+  const daFuncao = { ok: false, status: 503, body: { ok: false, erro: "indisponivel", mensagem: "Melhor Envio ainda não está configurado." } };
+  assert.equal(mensagemDeResposta(daFuncao, "x"), "Melhor Envio ainda não está configurado.");
+});
+
+test("a migration do CPF grava só dígitos válidos e exige o admin", async () => {
+  const sql = await readFile(
+    new URL("../supabase/migrations/20261204120000_admin_salvar_cpf_pedido.sql", import.meta.url),
+    "utf8",
+  );
+  const semComentario = sql.replace(/--.*$/gm, "");
+  assert.match(sql, /admin_salvar_cpf_pedido\(/);
+  assert.match(sql, /SECURITY DEFINER/);
+  assert.match(sql, /SET search_path = pg_catalog/);
+  assert.match(sql, /public\.is_admin\(\)/);
+  assert.match(sql, /cpf_invalido/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.admin_salvar_cpf_pedido\(uuid, text\) FROM PUBLIC, anon/);
+  assert.doesNotMatch(semComentario, /GRANT[^;]*TO anon/i);
+  assert.doesNotMatch(semComentario, /GRANT[^;]*ON TABLE/i);
 });
 
 test("a migration de Para embalar grava embalado_em, histórico e pedido_id nos movimentos", async () => {

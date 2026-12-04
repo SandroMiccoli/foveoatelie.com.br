@@ -418,6 +418,32 @@ export function formatarCpf(cpf) {
   return digitos.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
 }
 
+export function mascararCpf(cpf) {
+  const digitos = String(cpf || "").replace(/\D/g, "");
+  if (digitos.length !== 11) return "";
+  return "***." + digitos.slice(3, 6) + "." + digitos.slice(6, 9) + "-**";
+}
+
+function digitoCpf(base) {
+  let soma = 0;
+  for (let i = 0; i < base.length; i++) soma += Number(base[i]) * (base.length + 1 - i);
+  const resto = (soma * 10) % 11;
+  return resto === 10 ? 0 : resto;
+}
+
+export function validarCpf(valor) {
+  const digitos = String(valor || "").replace(/\D/g, "");
+  if (!digitos) return { ok: false, mensagem: "Informe o CPF." };
+  if (digitos.length !== 11) return { ok: false, mensagem: "O CPF tem 11 números." };
+  if (/^(\d)\1{10}$/.test(digitos)) return { ok: false, mensagem: "Esse CPF não é válido. Confira os números." };
+  const d1 = digitoCpf(digitos.slice(0, 9));
+  const d2 = digitoCpf(digitos.slice(0, 10));
+  if (d1 !== Number(digitos[9]) || d2 !== Number(digitos[10])) {
+    return { ok: false, mensagem: "Esse CPF não é válido. Confira os números." };
+  }
+  return { ok: true, cpf: digitos };
+}
+
 export function formatarTelefone(telefone) {
   const digitos = String(telefone || "").replace(/\D/g, "");
   if (!digitos) return "";
@@ -1163,6 +1189,7 @@ export function mensagemDeAcao(corpo, fallback) {
   if (erro === "quantidade_invalida") return "Informe uma quantidade inteira maior que zero.";
   if (erro === "ficaria_negativo") return "O disponível não pode ficar negativo.";
   if (erro === "motivo_longo") return "O motivo passou de 400 caracteres.";
+  if (erro === "cpf_invalido") return "Esse CPF não é válido. Confira os números.";
   if (erro === "nao_teste") return "Pedido real não pode ser apagado.";
   if (erro === "use_reembolso") return "Reembolso passa pelo Mercado Pago, não pela troca de status.";
   if (erro === "nao_embalavel") return "Só pedido pago, ainda não enviado, pode ser marcado como embalado.";
@@ -1175,6 +1202,16 @@ export function mensagemDeAcao(corpo, fallback) {
     return corpo && corpo.mensagem ? corpo.mensagem : "Não dá para reembolsar este pedido.";
   }
   return fallback || "Não foi possível concluir.";
+}
+
+/** O gateway do Supabase e o PostgREST respondem 401 com texto em inglês, sem o campo erro. */
+export function mensagemDeResposta(resposta, fallback) {
+  const corpo = resposta && resposta.body;
+  const codigo = corpo && typeof corpo.code === "string" ? corpo.code : "";
+  if ((resposta && resposta.status === 401) || /^UNAUTHORIZED/i.test(codigo)) {
+    return "A sessão expirou. Entre de novo.";
+  }
+  return mensagemDeAcao(corpo, fallback);
 }
 
 export function sessaoPrecisaRenovar(sessao, agoraMs) {
@@ -1404,6 +1441,13 @@ export async function salvarNotasPedido(config, accessToken, pedidoId, notas, fe
   return chamarRpc(config, accessToken, "admin_salvar_notas_pedido", {
     p_pedido_id: pedidoId,
     p_notas: notas,
+  }, fetchImpl);
+}
+
+export async function salvarCpfPedido(config, accessToken, pedidoId, cpf, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_salvar_cpf_pedido", {
+    p_pedido_id: pedidoId,
+    p_cpf: cpf,
   }, fetchImpl);
 }
 
