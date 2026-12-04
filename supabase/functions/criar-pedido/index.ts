@@ -7,6 +7,7 @@ import { json, origemDoPedido, origemPermitida, cabecalhosCors } from "../_share
 import {
   centavosParaReais,
   checkoutUrlConfiavel,
+  cpfDigitos,
   itensPagamento,
   partirNome,
   somaItensCentavos,
@@ -29,6 +30,7 @@ type PedidoValidado = {
   cliente_nome: string;
   cliente_email: string;
   cliente_telefone: string;
+  cliente_cpf: string | null;
   entrega_tipo: "envio" | "retirada";
   frete_id: string;
   cep: string;
@@ -68,6 +70,7 @@ Deno.serve(async (req) => {
 
   const pedido = lerPedido(corpo);
   if (!pedido) return json(origin, 400, { erro: "pedido_invalido" });
+  if (pedido.entrega_tipo === "envio" && !pedido.cliente_cpf) return json(origin, 400, { erro: "cpf" });
 
   const itens = lerItens(corpo);
   if (!itens) return json(origin, 400, { erro: "pedido_invalido" });
@@ -124,6 +127,10 @@ Deno.serve(async (req) => {
   if (!pedidoId || total < 0 || freteCentavos < 0) {
     return json(origin, 503, { erro: "pagamento_indisponivel" });
   }
+
+  // reservar_pedido não conhece o CPF. Falha aqui não barra o pagamento:
+  // o pedido aparece sem CPF no painel e a etiqueta espera.
+  if (pedido.cliente_cpf) await gravarCpf(cred, pedidoId, pedido.cliente_cpf);
 
   const checkoutSalvo = typeof reservado.mp_checkout_url === "string" ? reservado.mp_checkout_url : "";
   const orderSalva = typeof reservado.mp_order_id === "string" ? reservado.mp_order_id : "";
@@ -237,6 +244,7 @@ function lerPedido(corpo: unknown): PedidoValidado | null {
       cliente_nome: nome,
       cliente_email: email,
       cliente_telefone: fone,
+      cliente_cpf: cpfDigitos(c.cpf),
       entrega_tipo: "retirada",
       frete_id: "retirada",
       cep: "",
@@ -270,6 +278,7 @@ function lerPedido(corpo: unknown): PedidoValidado | null {
     cliente_nome: nome,
     cliente_email: email,
     cliente_telefone: fone,
+    cliente_cpf: cpfDigitos(c.cpf),
     entrega_tipo: "envio",
     frete_id: freteId,
     cep,
@@ -352,6 +361,28 @@ async function rpc(
     return data && typeof data === "object" ? data as Record<string, unknown> : null;
   } catch (_err) {
     return null;
+  }
+}
+
+async function gravarCpf(cred: { url: string; key: string }, pedidoId: string, cpf: string): Promise<void> {
+  try {
+    const res = await fetch(
+      `${cred.url}/rest/v1/pedidos?id=eq.${encodeURIComponent(pedidoId)}&status=eq.pendente`,
+      {
+        method: "PATCH",
+        headers: {
+          apikey: cred.key,
+          Authorization: `Bearer ${cred.key}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify({ cliente_cpf: cpf }),
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!res.ok) console.error("criar-pedido: cpf não gravado", res.status);
+  } catch (err) {
+    console.error("criar-pedido: cpf não gravado", err instanceof Error ? err.name : "erro");
   }
 }
 
