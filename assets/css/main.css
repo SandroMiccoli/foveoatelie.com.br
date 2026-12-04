@@ -3347,6 +3347,7 @@ body.cart-open {
 
 .cart-dados[hidden],
 .cart-endereco[hidden],
+.cart-field[hidden],
 .cart-checkout-erro[hidden] {
   display: none;
 }
@@ -3424,6 +3425,13 @@ body.cart-open {
 .cart-note {
   margin: 0;
   font-size: 0.75rem;
+  color: var(--paper-dim);
+}
+
+.cart-field-ajuda {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
   color: var(--paper-dim);
 }
 

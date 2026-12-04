@@ -110,6 +110,12 @@ preload_image_wide_srcset:
         <input id="cart-telefone" aria-describedby="cart-telefone-erro" name="telefone" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="16" placeholder="(31) 99999-9999" required>
         <p class="cart-field-erro" id="cart-telefone-erro" hidden></p>
       </div>
+      <div class="cart-field" id="cart-cpf-campo" hidden>
+        <label for="cart-cpf">CPF</label>
+        <input id="cart-cpf" aria-describedby="cart-cpf-ajuda cart-cpf-erro" name="cpf" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="14" placeholder="000.000.000-00">
+        <p class="cart-field-ajuda" id="cart-cpf-ajuda">Necessário para emitir a etiqueta de envio.</p>
+        <p class="cart-field-erro" id="cart-cpf-erro" hidden></p>
+      </div>
       <div class="cart-endereco" id="cart-endereco" hidden>
         <h3 class="cart-frete-title" id="cart-endereco-title">Endereço</h3>
         <div class="cart-field">
