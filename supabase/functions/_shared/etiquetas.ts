@@ -710,7 +710,7 @@ export function limparRastreio(bruto: unknown): string {
 }
 
 export function ehCodigoCorreios(codigo: string): boolean {
-  return /^[A-Za-z]{2}[A-Za-z0-9]{9}BR$/i.test(codigo.trim());
+  return /^[A-Za-z]{2}\d{9}BR$/i.test(codigo.trim());
 }
 
 export type LinkRastreio = { rotulo: string; url: string };

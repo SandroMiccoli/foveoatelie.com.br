@@ -478,6 +478,9 @@ test("rastreio guarda hífen como o Melhor Envio manda e cai no self_tracking", 
   assert.equal(lerCarrinho({ id: "abc12345-6789-aaaa", tracking: "AA123456789BR" })?.rastreio, "AA123456789BR");
   assert.equal(lerRastreioGerado({ x1: { tracking: "LGI-ME262H5H7S2BR" } }, ["x1"]).get("x1"), "LGI-ME262H5H7S2BR");
   assert.equal(ehCodigoCorreios("AA123456789BR"), true);
+  assert.equal(ehCodigoCorreios("aa123456789br"), true);
+  assert.equal(ehCodigoCorreios("ME262H5H7S2BR"), false);
+  assert.equal(ehCodigoCorreios("ME220021P96BR"), false);
   assert.equal(ehCodigoCorreios("LGI-ME262H5H7S2BR"), false);
   assert.deepEqual(linksRastreio("LGI-ME262H5H7S2BR").map((l) => l.rotulo), ["Acompanhar no Melhor Rastreio"]);
   assert.deepEqual(linksRastreio("AA123456789BR").map((l) => l.rotulo), ["Acompanhar nos Correios", "Acompanhar no Melhor Rastreio"]);

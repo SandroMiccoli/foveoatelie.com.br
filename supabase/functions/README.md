@@ -317,7 +317,8 @@ Fontes: [Webhooks](https://docs.melhorenvio.com.br/docs/webhooks),
 
 - O código vem em `tracking` (rastreio da transportadora) e `self_tracking`. Lemos `tracking` e,
   se vazio, `self_tracking`. O código é guardado como chega (trim, só `[A-Za-z0-9-]`, até 40).
-- Nos Correios o código tem formato `AA123456789BR` (a doc mostra também `ME220021P96BR`).
+- Código dos Correios: 2 letras + 9 dígitos + `BR` (`AA123456789BR`). Códigos próprios do Melhor Envio, como
+  `ME220021P96BR` ou `ME262H5H7S2BR`, não têm esse formato e só recebem o link do Melhor Rastreio.
   Outras transportadoras podem trazer hífen (ex.: `LGI-ME262H5H7S2BR`).
 - Segundo a doc, `tracking` pode vir `null` no `order.posted` e demorar até 1 dia útil após a postagem.
 - Preenchimento tardio: `aplicar_evento_melhor_envio` mantém o rastreio já gravado quando o evento vem sem
