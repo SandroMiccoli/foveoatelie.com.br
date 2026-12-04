@@ -142,7 +142,7 @@ window.FoveoCart = (function () {
           itens: carrinho,
           cep: cepInformado,
           frete: freteEscolhido,
-          comprador: comprador
+          comprador: lerComprador(comprador)
         })
       );
     } catch (e) {}
@@ -600,6 +600,7 @@ window.FoveoCart = (function () {
       nome: dom.nome.value,
       email: dom.email ? dom.email.value : "",
       telefone: dom.telefone ? dom.telefone.value : "",
+      cpf: dom.cpf ? dom.cpf.value : "",
       logradouro: dom.logradouro ? dom.logradouro.value : "",
       numero: dom.numero ? dom.numero.value : "",
       complemento: dom.complemento ? dom.complemento.value : "",
@@ -627,9 +628,10 @@ window.FoveoCart = (function () {
   }
 
   function sincronizarEndereco() {
-    if (!dom.endereco) return;
     var mostra = !!(dom.dados && !dom.dados.hidden && freteEscolhido && !entregaEhRetirada());
-    dom.endereco.hidden = !mostra;
+    if (dom.endereco) dom.endereco.hidden = !mostra;
+    if (dom.cpfCampo) dom.cpfCampo.hidden = !mostra;
+    if (dom.cpf) dom.cpf.required = mostra;
   }
 
   function digitosTelefone(valor) {
@@ -647,6 +649,46 @@ window.FoveoCart = (function () {
     return "(" + d.slice(0, 2) + ") " + d.slice(2, 7) + "-" + d.slice(7);
   }
 
+  function digitosCpf(valor) {
+    return String(valor || "").replace(/\D/g, "").slice(0, 11);
+  }
+
+  function mascararCpf(valor) {
+    var d = digitosCpf(valor);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return d.slice(0, 3) + "." + d.slice(3);
+    if (d.length <= 9) return d.slice(0, 3) + "." + d.slice(3, 6) + "." + d.slice(6);
+    return d.slice(0, 3) + "." + d.slice(3, 6) + "." + d.slice(6, 9) + "-" + d.slice(9);
+  }
+
+  function cpfValido(valor) {
+    var d = digitosCpf(valor);
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+    for (var tamanho = 9; tamanho <= 10; tamanho++) {
+      var soma = 0;
+      for (var i = 0; i < tamanho; i++) soma += Number(d.charAt(i)) * (tamanho + 1 - i);
+      if ((soma * 10) % 11 % 10 !== Number(d.charAt(tamanho))) return false;
+    }
+    return true;
+  }
+
+  // Reaplica a máscara sem jogar o cursor para o fim do campo.
+  function remascarar(el, mascarar) {
+    var antes = el.value;
+    var pos = typeof el.selectionStart === "number" ? el.selectionStart : antes.length;
+    var digitosAntes = antes.slice(0, pos).replace(/\D/g, "").length;
+    var mascarado = mascarar(antes);
+    if (antes === mascarado) return;
+    el.value = mascarado;
+    var novaPos = 0;
+    var vistos = 0;
+    while (novaPos < mascarado.length && vistos < digitosAntes) {
+      if (/\d/.test(mascarado.charAt(novaPos))) vistos += 1;
+      novaPos += 1;
+    }
+    if (el.setSelectionRange) el.setSelectionRange(novaPos, novaPos);
+  }
+
   function emailValido(valor) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(valor || "").trim());
   }
@@ -658,22 +700,8 @@ window.FoveoCart = (function () {
     mostrarErroCheckout("");
     if (alvo === dom.logradouro) enderecoAutomatico = false;
     if (alvo === dom.cidade || alvo === dom.uf) cidadeUfManual = true;
-    if (alvo === dom.telefone && dom.telefone) {
-      var antes = dom.telefone.value;
-      var pos = typeof dom.telefone.selectionStart === "number" ? dom.telefone.selectionStart : antes.length;
-      var digitosAntes = digitosTelefone(antes.slice(0, pos)).length;
-      var mascarado = mascararTelefone(antes);
-      if (antes !== mascarado) {
-        dom.telefone.value = mascarado;
-        var novaPos = 0;
-        var vistos = 0;
-        while (novaPos < mascarado.length && vistos < digitosAntes) {
-          if (/\d/.test(mascarado.charAt(novaPos))) vistos += 1;
-          novaPos += 1;
-        }
-        if (dom.telefone.setSelectionRange) dom.telefone.setSelectionRange(novaPos, novaPos);
-      }
-    }
+    if (alvo === dom.telefone && dom.telefone) remascarar(dom.telefone, mascararTelefone);
+    if (alvo === dom.cpf && dom.cpf) remascarar(dom.cpf, mascararCpf);
     if (alvo === dom.uf && dom.uf) dom.uf.value = dom.uf.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
     lerCompradorDoForm();
     invalidarChave();
@@ -757,6 +785,7 @@ window.FoveoCart = (function () {
     if (codigo === "estoque") return "A quantidade de alguma vela mudou. Atualize a página para ver o estoque.";
     if (codigo === "frete_opcao") return "Essa opção de frete não está mais disponível. Calcule de novo.";
     if (codigo === "cotacao_indisponivel") return "Não conseguimos calcular o frete agora. Tente de novo em instantes.";
+    if (codigo === "cpf") return "Confira o CPF. Ele é necessário para o envio.";
     if (codigo === "idempotencia") return "Não conseguimos retomar esse pagamento. Tente de novo.";
     if (codigo === "pedido_invalido" || codigo === "origem" || codigo === "metodo") return "Confira os dados e tente de novo.";
     return "Não conseguimos abrir o Mercado Pago agora. Tente de novo.";
@@ -772,11 +801,12 @@ window.FoveoCart = (function () {
       mostrarErroCampo(el, texto);
     }
 
-    [dom.nome, dom.email, dom.telefone, dom.cep, dom.logradouro, dom.numero, dom.bairro, dom.cidade, dom.uf].forEach(limparErroCampo);
+    [dom.nome, dom.email, dom.telefone, dom.cpf, dom.cep, dom.logradouro, dom.numero, dom.bairro, dom.cidade, dom.uf].forEach(limparErroCampo);
 
     marcarInvalido(dom.nome, false);
     marcarInvalido(dom.email, false);
     marcarInvalido(dom.telefone, false);
+    marcarInvalido(dom.cpf, false);
     marcarInvalido(dom.cep, false);
     marcarInvalido(dom.logradouro, false);
     marcarInvalido(dom.numero, false);
@@ -804,6 +834,8 @@ window.FoveoCart = (function () {
     if (digitosTelefone(comprador.telefone).length < 10) falhar(dom.telefone, "Confira o WhatsApp, com DDD.");
 
     if (freteEscolhido && !entregaEhRetirada()) {
+      if (!digitosCpf(comprador.cpf)) falhar(dom.cpf, "Informe o CPF para o envio.");
+      else if (!cpfValido(comprador.cpf)) falhar(dom.cpf, "CPF inválido. Confira os números.");
       if (comprador.logradouro.trim().length < 2) falhar(dom.logradouro, "Preencha o endereço de entrega.");
       if (!comprador.numero.trim()) falhar(dom.numero, "Preencha o endereço de entrega.");
       if (comprador.bairro.trim().length < 1) falhar(dom.bairro, "Preencha o endereço de entrega.");
@@ -839,13 +871,15 @@ window.FoveoCart = (function () {
         }
       };
     }
+    var dadosComprador = {
+      nome: comprador.nome.trim(),
+      email: comprador.email.trim(),
+      telefone: digitosTelefone(comprador.telefone)
+    };
+    if (entrega.tipo === "envio") dadosComprador.cpf = digitosCpf(comprador.cpf);
     return {
       idempotency_key: chaveCheckout(),
-      comprador: {
-        nome: comprador.nome.trim(),
-        email: comprador.email.trim(),
-        telefone: digitosTelefone(comprador.telefone)
-      },
+      comprador: dadosComprador,
       entrega: entrega,
       itens: ativos.map(function (item) {
         return { produto_id: item.id, qtd: item.qtd };
@@ -1449,6 +1483,8 @@ window.FoveoCart = (function () {
       nome: document.getElementById("cart-nome"),
       email: document.getElementById("cart-email"),
       telefone: document.getElementById("cart-telefone"),
+      cpfCampo: document.getElementById("cart-cpf-campo"),
+      cpf: document.getElementById("cart-cpf"),
       logradouro: document.getElementById("cart-logradouro"),
       numero: document.getElementById("cart-numero"),
       complemento: document.getElementById("cart-complemento"),
@@ -1467,6 +1503,7 @@ window.FoveoCart = (function () {
       "cart-nome": document.getElementById("cart-nome-erro"),
       "cart-email": document.getElementById("cart-email-erro"),
       "cart-telefone": document.getElementById("cart-telefone-erro"),
+      "cart-cpf": document.getElementById("cart-cpf-erro"),
       "cart-logradouro": document.getElementById("cart-logradouro-erro"),
       "cart-numero": document.getElementById("cart-numero-erro"),
       "cart-bairro": document.getElementById("cart-bairro-erro"),
