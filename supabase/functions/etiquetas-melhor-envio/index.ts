@@ -12,6 +12,7 @@ import {
   lerRemetente,
   lerUrlImpressao,
   montarCarrinho,
+  motivoErroMe,
   planoDepoisDoCheckout,
   situacaoCompraMe,
   responderPedidoAusente,
@@ -20,6 +21,7 @@ import {
   planoImpressao,
   precoCotado,
   saldoCentavos,
+  textoErroMe,
   type PedidoEtiqueta,
 } from "../_shared/etiquetas.ts";
 import { registrarSaldoBaixo } from "../_shared/avisos.ts";
@@ -277,6 +279,20 @@ async function meFetch(base: string, _token: string, caminho: string, init: Requ
   const res = await chamarMelhorEnvio(base + caminho, init);
   if (!res) return new Response(null, { status: 503 });
   return res;
+}
+
+async function erroDaMe(res: Response): Promise<string> {
+  try {
+    return textoErroMe(await res.text());
+  } catch (_err) {
+    return "";
+  }
+}
+
+function formaResposta(body: unknown): string {
+  if (Array.isArray(body)) return "lista com " + body.length;
+  if (body && typeof body === "object") return "chaves " + Object.keys(body).slice(0, 12).join(",");
+  return body === null ? "vazia" : typeof body;
 }
 
 async function lerSaldo(base: string, token: string): Promise<number | null> {
@@ -558,7 +574,7 @@ async function comprar(
   }
 
   const carrinho: { pedido: PedidoEtiqueta; meId: string; protocolo: string; preco: number | null }[] = [];
-  const falhas: { codigo: string; motivo: string; conferir?: boolean }[] = [];
+  const falhas: { codigo: string; motivo: string; conferir?: boolean; http?: number }[] = [];
   for (const pedido of novos) {
     const corpo = montarCarrinho(pedido, remetente);
     if (!corpo) {
@@ -575,15 +591,33 @@ async function comprar(
       continue;
     }
     if (!res.ok) {
+      const erro = await erroDaMe(res);
+      console.error("etiquetas: carrinho recusado", JSON.stringify({ pedido: pedido.codigo, http: res.status, erro }));
       await soltarCompra(url, anonKey, jwt, pedido.id, tentativa, true);
-      falhas.push({ codigo: pedido.codigo, motivo: "O Melhor Envio recusou o carrinho. Nada foi comprado." });
+      falhas.push({
+        codigo: pedido.codigo,
+        motivo: motivoErroMe("O Melhor Envio recusou o carrinho", res.status, erro, "Nada foi comprado."),
+        http: res.status,
+      });
       continue;
     }
-    const lido = lerCarrinho(await res.json().catch(() => null));
-    if (!lido || lido.preco_centavos == null) {
-      if (lido) await decidirCarrinho(url, anonKey, jwt, base, token, pedido.id, tentativa, lido.id);
-      else await soltarCompra(url, anonKey, jwt, pedido.id, tentativa, true);
-      falhas.push({ codigo: pedido.codigo, motivo: "A resposta do carrinho veio sem preço. Conferi antes de seguir.", conferir: Boolean(lido) });
+    const resposta = await res.json().catch(() => null);
+    const lido = lerCarrinho(resposta);
+    if (!lido) {
+      // Sem o id não dá para marcar conferência nem tirar do carrinho. A reserva
+      // fica: o banco segura uma compra nova deste pedido por 15 minutos.
+      console.error("etiquetas: carrinho sem id", JSON.stringify({ pedido: pedido.codigo, http: res.status, forma: formaResposta(resposta) }));
+      falhas.push({
+        codigo: pedido.codigo,
+        motivo: "O Melhor Envio aceitou o carrinho, mas não li o id da etiqueta. Confira o carrinho no Melhor Envio antes de tentar de novo. O pedido fica travado por 15 minutos.",
+        conferir: true,
+        http: res.status,
+      });
+      continue;
+    }
+    if (lido.preco_centavos == null) {
+      await decidirCarrinho(url, anonKey, jwt, base, token, pedido.id, tentativa, lido.id);
+      falhas.push({ codigo: pedido.codigo, motivo: "A resposta do carrinho veio sem preço. Conferi antes de seguir.", conferir: true });
       continue;
     }
     const gravado = await gravarPendente(url, anonKey, jwt, pedido.id, tentativa, lido);
@@ -628,14 +662,24 @@ async function comprar(
     }
 
     let checkoutOk = false;
+    let notaCheckout = "";
     try {
       const checkout = await meFetch(base, token, "/api/v2/me/shipment/checkout", {
         method: "POST",
         body: JSON.stringify({ orders: carrinho.map((item) => item.meId) }),
       });
       checkoutOk = checkout.ok;
-      if (!checkout.ok) console.error("etiquetas: checkout", checkout.status);
-    } catch (_err) {
+      if (!checkout.ok) {
+        const erro = await erroDaMe(checkout);
+        console.error("etiquetas: checkout", JSON.stringify({
+          pedidos: carrinho.map((item) => item.pedido.codigo),
+          http: checkout.status,
+          erro,
+        }));
+        notaCheckout = " Melhor Envio (HTTP " + checkout.status + ")" + (erro ? ": " + erro : "") + ".";
+      }
+    } catch (err) {
+      console.error("etiquetas: checkout", err instanceof Error ? err.name : "erro");
       checkoutOk = false;
     }
     if (!checkoutOk) {
@@ -647,10 +691,10 @@ async function comprar(
         else if (plano === "remover") {
           const destino = await confirmarRemocao(url, anonKey, jwt, base, token, item.pedido.id, tentativa, item.meId);
           falhas.push(destino === "removido"
-            ? { codigo: item.pedido.codigo, motivo: "O checkout não pagou. Tirei do carrinho." }
+            ? { codigo: item.pedido.codigo, motivo: "O checkout não pagou. Tirei do carrinho." + notaCheckout }
             : {
               codigo: item.pedido.codigo,
-              motivo: "O checkout não pagou, mas não deu para tirar do carrinho. Não compre outra. Use Conferir etiqueta.",
+              motivo: "O checkout não pagou, mas não deu para tirar do carrinho. Não compre outra. Use Conferir etiqueta." + notaCheckout,
               conferir: true,
             });
         } else {
@@ -660,7 +704,7 @@ async function comprar(
           });
           falhas.push({
             codigo: item.pedido.codigo,
-            motivo: "O checkout não respondeu e não deu para saber se pagou. Não compre outra. Use Conferir etiqueta.",
+            motivo: "O checkout não respondeu e não deu para saber se pagou. Não compre outra. Use Conferir etiqueta." + notaCheckout,
             conferir: true,
           });
         }
@@ -859,7 +903,7 @@ async function gerarRastreios(base: string, token: string, meIds: string[]): Pro
       body: JSON.stringify({ orders: meIds }),
     });
     if (res.ok) geracao = await res.json();
-    else console.error("etiquetas: gerar", res.status);
+    else console.error("etiquetas: gerar", JSON.stringify({ etiquetas: meIds, http: res.status, erro: await erroDaMe(res) }));
   } catch (err) {
     console.error("etiquetas: gerar", err instanceof Error ? err.name : "erro");
   }

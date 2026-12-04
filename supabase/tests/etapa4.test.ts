@@ -19,7 +19,11 @@ import {
   fecharResumo,
   formatarQuandoSp,
   historicoComTimestamps,
+  lerCarrinho,
   lerEventoMe,
+  limparErroMe,
+  motivoErroMe,
+  textoErroMe,
   lerRemetente,
   linhaDoTempo,
   linkRastreio,
@@ -234,6 +238,81 @@ test("404 no conferir não solta a compra sem o DELETE confirmado", async () => 
   assert.equal(confirmou, true);
   assert.equal(solto.soltou, true);
   assert.match(solto.mensagem, /Soltei/);
+});
+
+test("o id do carrinho sai direto, em lista ou aninhado", () => {
+  const item = { id: "9a8b7c6d-1111-2222-3333-444455556666", protocol: "ORD-1", price: "23.45" };
+  assert.equal(lerCarrinho(item)?.id, item.id);
+  assert.equal(lerCarrinho(item)?.preco_centavos, 2345);
+  assert.equal(lerCarrinho([item])?.id, item.id);
+  assert.equal(lerCarrinho({ data: item })?.id, item.id);
+  assert.equal(lerCarrinho({ data: [item] })?.id, item.id);
+  assert.equal(lerCarrinho({ order: { cart: item } })?.id, item.id);
+  assert.equal(lerCarrinho([item, { ...item, id: "outro-id-12345" }]), null);
+  assert.equal(lerCarrinho({ message: "ok" }), null);
+  assert.equal(lerCarrinho(null), null);
+  assert.equal(lerCarrinho({ id: "curto" }), null);
+});
+
+test("o erro do Melhor Envio vira texto curto com os campos", () => {
+  const corpo = JSON.stringify({
+    message: "The given data was invalid.",
+    errors: {
+      "to.document": ["O documento 123.456.789-09 é inválido."],
+      agency: ["Agência inválida.", "Escolha outra agência."],
+    },
+  });
+  const texto = textoErroMe(corpo);
+  assert.equal(
+    texto,
+    "The given data was invalid; to.document: O documento [número] é inválido; agency: Agência inválida, Escolha outra agência",
+  );
+  assert.equal(
+    motivoErroMe("O Melhor Envio recusou o carrinho", 422, texto, "Nada foi comprado."),
+    "O Melhor Envio recusou o carrinho (HTTP 422): " + texto + ". Nada foi comprado.",
+  );
+  assert.equal(
+    motivoErroMe("O Melhor Envio recusou o carrinho", 503, "", "Nada foi comprado."),
+    "O Melhor Envio recusou o carrinho (HTTP 503). Nada foi comprado.",
+  );
+  assert.equal(textoErroMe(JSON.stringify({ error: "Unauthenticated." })), "Unauthenticated");
+  assert.equal(textoErroMe(JSON.stringify({ errors: ["Saldo insuficiente"] })), "Saldo insuficiente");
+  assert.equal(textoErroMe("Serviço indisponível"), "Serviço indisponível");
+  assert.equal(textoErroMe("<html><body>502</body></html>"), "");
+  assert.equal(textoErroMe(""), "");
+  assert.ok(textoErroMe(JSON.stringify({ message: "x".repeat(900) })).length <= 300);
+});
+
+test("o erro do Melhor Envio sai sem CPF, CNPJ, telefone, e-mail ou token", () => {
+  const texto = textoErroMe(JSON.stringify({
+    message: "Dados inválidos",
+    errors: {
+      "to.document": ["12345678909 inválido"],
+      "from.company_document": ["12.345.678/0001-90 inválido"],
+      "to.phone": ["(31) 98888-7777 inválido"],
+      "to.email": ["maria@exemplo.com.br inválido"],
+      token: ["Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJh"],
+      "volumes.0.weight": ["peso 0.3 acima de 30"],
+    },
+  }));
+  assert.doesNotMatch(texto, /12345678909|0001-90|98888|maria@|eyJ/);
+  assert.match(texto, /to\.document: \[número\] inválido/);
+  assert.match(texto, /to\.email: \[e-mail\] inválido/);
+  assert.match(texto, /peso 0\.3 acima de 30/);
+  assert.equal(limparErroMe("Pedido 261127001, CEP 30140071"), "Pedido 261127001, CEP 30140071");
+});
+
+test("a compra guarda o erro do Melhor Envio e não solta carrinho sem id", async () => {
+  const compra = await lerTexto("../functions/etiquetas-melhor-envio/index.ts");
+  const recusa = compra.indexOf("etiquetas: carrinho recusado");
+  assert.ok(recusa > 0);
+  assert.match(compra.slice(recusa - 200, recusa), /erroDaMe\(res\)/);
+  const semId = compra.indexOf("etiquetas: carrinho sem id");
+  assert.ok(semId > 0);
+  const trechoSemId = compra.slice(semId, compra.indexOf("continue;", semId));
+  assert.match(trechoSemId, /conferir: true/);
+  assert.doesNotMatch(trechoSemId, /soltarCompra/);
+  assert.match(compra, /notaCheckout/);
 });
 
 test("o IP do rastreio não usa o primeiro salto forjado", () => {

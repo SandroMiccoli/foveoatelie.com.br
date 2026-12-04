@@ -453,15 +453,90 @@ export function montarCarrinho(pedido: PedidoEtiqueta, remetente: Remetente): Re
   return corpo;
 }
 
-export function lerCarrinho(body: unknown): { id: string; protocolo: string; preco_centavos: number | null; rastreio: string } | null {
-  if (!body || typeof body !== "object") return null;
+function idCarrinho(valor: unknown): string {
+  const id = typeof valor === "string" ? valor.trim() : typeof valor === "number" && Number.isInteger(valor) ? String(valor) : "";
+  return /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : "";
+}
+
+// O POST /me/cart costuma devolver o item direto, mas já veio dentro de
+// data/order e em lista. Lista com mais de um item é ambígua: não escolhe.
+function itemCarrinho(body: unknown, fundo: number): Record<string, unknown> | null {
+  if (!body || typeof body !== "object" || fundo > 3) return null;
+  if (Array.isArray(body)) return body.length === 1 ? itemCarrinho(body[0], fundo + 1) : null;
   const row = body as Record<string, unknown>;
-  const id = typeof row.id === "string" ? row.id.trim() : "";
-  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return null;
+  if (idCarrinho(row.id)) return row;
+  for (const chave of ["data", "order", "cart", "item"]) {
+    const achou = itemCarrinho(row[chave], fundo + 1);
+    if (achou) return achou;
+  }
+  return null;
+}
+
+export function lerCarrinho(body: unknown): { id: string; protocolo: string; preco_centavos: number | null; rastreio: string } | null {
+  const row = itemCarrinho(body, 0);
+  if (!row) return null;
+  const id = idCarrinho(row.id);
   const protocolo = typeof row.protocol === "string" ? row.protocol.trim().slice(0, 40) : "";
   const preco = reaisParaCentavos(row.price ?? row.custom_price);
   const bruto = typeof row.tracking === "string" ? row.tracking : "";
   return { id, protocolo, preco_centavos: preco, rastreio: bruto.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) };
+}
+
+// O texto do Melhor Envio vai para o log e para o painel. Ele pode repetir
+// dados do destinatário, então e-mail, tokens e números longos (CPF, CNPJ,
+// telefone) saem antes.
+export function limparErroMe(texto: string): string {
+  const limpo = texto
+    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[^\s@"'<>]+/g, "[e-mail]")
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[oculto]")
+    .replace(/\b(?:bearer\s+)?[A-Za-z0-9_]{32,}\b/gi, "[oculto]")
+    .replace(/\d(?:[\d.\/()-]| (?=[\d(]))*\d/g, (trecho) => trecho.replace(/\D/g, "").length >= 10 ? "[número]" : trecho)
+    .replace(/\s+/g, " ")
+    .trim();
+  const curto = limpo.length > 300 ? limpo.slice(0, 299).trimEnd() + "…" : limpo;
+  return curto.replace(/[\s.;:,]+$/, "");
+}
+
+function partesErroMe(body: unknown): string[] {
+  if (typeof body === "string") return [body];
+  if (Array.isArray(body)) return body.filter((item): item is string => typeof item === "string");
+  if (!body || typeof body !== "object") return [];
+  const row = body as Record<string, unknown>;
+  const partes: string[] = [];
+  for (const chave of ["message", "error", "mensagem"]) {
+    const valor = row[chave];
+    if (typeof valor === "string" && valor.trim() && !partes.includes(valor.trim())) partes.push(valor.trim());
+  }
+  const erros = row.errors;
+  if (Array.isArray(erros)) {
+    partes.push(...erros.filter((item): item is string => typeof item === "string"));
+  } else if (erros && typeof erros === "object") {
+    for (const [campo, msgs] of Object.entries(erros as Record<string, unknown>)) {
+      const lista = (Array.isArray(msgs) ? msgs : [msgs])
+        .filter((msg): msg is string => typeof msg === "string" && msg.trim() !== "")
+        .map((msg) => msg.trim().replace(/[.;]+$/, ""));
+      if (lista.length) partes.push(campo + ": " + lista.join(", "));
+    }
+  }
+  return partes;
+}
+
+/** Texto curto do erro do Melhor Envio. 422 vem como {message, errors: {campo: [msgs]}}. */
+export function textoErroMe(bruto: string): string {
+  const cru = (bruto || "").slice(0, 8000).trim();
+  if (!cru) return "";
+  let body: unknown;
+  try {
+    body = JSON.parse(cru);
+  } catch (_err) {
+    body = /^</.test(cru) ? null : cru;
+  }
+  const partes = partesErroMe(body).map((parte) => parte.trim().replace(/[.;]+$/, "")).filter(Boolean);
+  return limparErroMe(partes.join("; "));
+}
+
+export function motivoErroMe(inicio: string, status: number, erro: string, fim: string): string {
+  return inicio + " (HTTP " + status + ")" + (erro ? ": " + erro : "") + ". " + fim;
 }
 
 export function lerRastreioGerado(body: unknown, ids: string[]): Map<string, string> {
