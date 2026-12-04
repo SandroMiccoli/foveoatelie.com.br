@@ -504,6 +504,92 @@ window.FoveoCart = (function () {
     }
   }
 
+  function reduzirMovimento() {
+    try {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function reiniciarClasse(el, classe, ms) {
+    if (!el) return;
+    el.classList.remove(classe);
+    void el.offsetWidth;
+    el.classList.add(classe);
+    window.setTimeout(function () {
+      el.classList.remove(classe);
+    }, ms);
+  }
+
+  function pulsarSacola() {
+    if (!dom) return;
+    reiniciarClasse(dom.toggle, "is-pulse", 520);
+    reiniciarClasse(dom.count, "is-bump", 520);
+  }
+
+  function iconeVisivel() {
+    if (!dom || !dom.toggle || !dom.toggle.getClientRects().length) return null;
+    var r = dom.toggle.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    if (r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) return null;
+    return r;
+  }
+
+  // Bolinha de cobre em arco do botão até o ícone da sacola. Sem voo
+  // (ícone oculto, movimento reduzido ou sem Web Animations) só pulsa.
+  function voarAteSacola(origem) {
+    var destino = iconeVisivel();
+    if (!origem || !destino || reduzirMovimento() || typeof Element.prototype.animate !== "function") {
+      pulsarSacola();
+      return;
+    }
+    var o = origem.getBoundingClientRect();
+    var tam = 14;
+    var x0 = o.left + o.width / 2 - tam / 2;
+    var y0 = o.top + o.height / 2 - tam / 2;
+    var x1 = destino.left + destino.width / 2 - tam / 2;
+    var y1 = destino.top + destino.height / 2 - tam / 2;
+    var dx = x1 - x0;
+    var dy = y1 - y0;
+    var arco = Math.max(60, Math.min(140, Math.abs(dy) * 0.35 + 40));
+    var bola = document.createElement("span");
+    bola.className = "cart-fly-dot";
+    bola.setAttribute("aria-hidden", "true");
+    document.body.appendChild(bola);
+    var quadros = [];
+    for (var i = 0; i <= 12; i++) {
+      var t = i / 12;
+      var px = dx * t;
+      var py = dy * t - Math.sin(Math.PI * t) * arco;
+      var esc = 1 - 0.55 * t;
+      quadros.push({
+        transform: "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0) scale(" + esc.toFixed(3) + ")",
+        opacity: t > 0.92 ? 0.85 : 1,
+        offset: t
+      });
+    }
+    bola.style.left = x0 + "px";
+    bola.style.top = y0 + "px";
+    var anim = bola.animate(quadros, { duration: 720, easing: "cubic-bezier(0.45, 0, 0.2, 1)", fill: "forwards" });
+    var fim = function () {
+      if (bola.parentNode) bola.parentNode.removeChild(bola);
+      pulsarSacola();
+    };
+    anim.onfinish = fim;
+    anim.oncancel = fim;
+  }
+
+  function feedbackBotao(btn) {
+    if (!btn) return;
+    btn.textContent = "Adicionada";
+    btn.classList.add("is-added");
+    window.setTimeout(function () {
+      btn.classList.remove("is-added");
+      if (!btn.disabled && btn.textContent === "Adicionada") btn.textContent = "Adicionar à sacola";
+    }, 1600);
+  }
+
   function sincronizarBotoesAdicionar() {
     var botoes = document.querySelectorAll("[data-add-to-cart]");
     Array.prototype.forEach.call(botoes, function (btn) {
@@ -1002,7 +1088,7 @@ window.FoveoCart = (function () {
     };
     if (reduzido) finalizarFechamento();
     else window.setTimeout(finalizarFechamento, 380);
-    if (restaurarFoco && ultimoFoco && typeof ultimoFoco.focus === "function") ultimoFoco.focus();
+    if (restaurarFoco && ultimoFoco && typeof ultimoFoco.focus === "function") ultimoFoco.focus({ preventScroll: true });
   }
 
   // ---- eventos ------------------------------------------------------------
@@ -1015,7 +1101,8 @@ window.FoveoCart = (function () {
     if (addBtn) {
       var id = addBtn.getAttribute("data-id");
       if (id && adicionar(id)) {
-        abrir(addBtn);
+        feedbackBotao(addBtn);
+        voarAteSacola(addBtn);
         if (typeof window.gtag === "function") window.gtag("event", "add_to_cart", { item_id: id });
       }
       return;
@@ -1028,6 +1115,11 @@ window.FoveoCart = (function () {
     }
 
     if (dom.close && dom.close.contains(alvo)) {
+      fechar(true);
+      return;
+    }
+
+    if (alvo.closest("[data-cart-continue]")) {
       fechar(true);
       return;
     }
