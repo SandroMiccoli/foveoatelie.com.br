@@ -5,6 +5,7 @@
   --copper-ink: #9a5522;
   --paper-dim: #c9c0b1;
   --ink-dim: #3f3832;
+  --ink-raised: #1d1613;
   --line-dark: rgba(237, 230, 217, 0.2);
   --line-light: rgba(13, 9, 8, 0.16);
   --line-input: rgba(237, 230, 217, 0.42);
@@ -3258,7 +3259,10 @@ body.cart-open {
 
 .cart-drawer-foot {
   flex-shrink: 0;
+  position: relative;
+  background: var(--ink-raised);
   border-top: 1px solid var(--line-dark);
+  box-shadow: 0 -10px 18px -6px rgba(0, 0, 0, 0.6);
   padding: 1rem 1.35rem calc(1.1rem + env(safe-area-inset-bottom));
   display: grid;
   gap: 0.9rem;
