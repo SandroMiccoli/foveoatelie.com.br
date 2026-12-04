@@ -49,6 +49,8 @@ window.FoveoCart = (function () {
   var checkoutEmVoo = false;
   var idempotencyKey = "";
   var enderecoAutomatico = false;
+  var contadorPendente = null; // totalAtivo a atualizar quando animação termina
+  var animacaoEmVoo = false;
 
   // ---- armazenamento ----------------------------------------------------
 
@@ -328,9 +330,19 @@ window.FoveoCart = (function () {
     carrinho[id] = atual + 1;
     invalidarChave();
     salvarEstado();
-    render();
+    var totalAtivo = calcularTotalAtivo();
+    contadorPendente = totalAtivo;
+    render(true);
     recalcularFreteSePrecisar();
     return true;
+  }
+
+  function atualizarContadorAgora() {
+    if (contadorPendente !== null) {
+      atualizarContador(contadorPendente);
+      contadorPendente = null;
+    }
+    animacaoEmVoo = false;
   }
 
   function alterarQtd(id, delta) {
@@ -357,7 +369,7 @@ window.FoveoCart = (function () {
 
   // ---- renderização -------------------------------------------------------
 
-  function render() {
+  function render(adiarContador) {
     if (!dom) return;
 
     var sujo = false;
@@ -419,7 +431,7 @@ window.FoveoCart = (function () {
     desenharItens(itens);
     desenharTotais(subtotal, descontoCentavos, totalCentavos, totalAtivo > 0);
     desenharNudge(totalAtivo);
-    atualizarContador(totalAtivo);
+    if (!adiarContador) atualizarContador(totalAtivo);
     sincronizarBotoesAdicionar();
     if (dom.frete) dom.frete.hidden = !(totalAtivo > 0);
     if (dom.dados) dom.dados.hidden = !(totalAtivo > 0);
@@ -568,6 +580,16 @@ window.FoveoCart = (function () {
     dom.nudge.textContent = "Adicione mais 1 vela e pague só " + formatarBRL(extra) + " nela — o combo libera o desconto.";
   }
 
+  function calcularTotalAtivo() {
+    var total = 0;
+    Object.keys(carrinho).forEach(function (id) {
+      if (produtoEsgotado(id)) return;
+      var qtd = carrinho[id];
+      if (qtd > 0) total += qtd;
+    });
+    return total;
+  }
+
   function atualizarContador(totalAtivo) {
     if (dom.count) {
       if (totalAtivo > 0) {
@@ -610,6 +632,7 @@ window.FoveoCart = (function () {
     if (!dom) return;
     reiniciarClasse(dom.toggle, "is-pulse", 520);
     reiniciarClasse(dom.count, "is-bump", 520);
+    atualizarContadorAgora();
   }
 
   function iconeVisivel() {
@@ -625,9 +648,11 @@ window.FoveoCart = (function () {
   function voarAteSacola(origem) {
     var destino = iconeVisivel();
     if (!origem || !destino || reduzirMovimento() || typeof Element.prototype.animate !== "function") {
+      atualizarContadorAgora();
       pulsarSacola();
       return;
     }
+    animacaoEmVoo = true;
     var o = origem.getBoundingClientRect();
     var tam = 14;
     var x0 = o.left + o.width / 2 - tam / 2;
