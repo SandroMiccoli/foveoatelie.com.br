@@ -17,6 +17,9 @@ const BASES_PERMITIDAS = new Set([
   "https://sandbox.melhorenvio.com.br",
 ]);
 
+// IDs de serviço do Melhor Envio liberados na loja: Correios PAC, SEDEX e Mini Envios.
+const SERVICOS_MELHOR_ENVIO = [1, 2, 17];
+
 export type ItemPedido = { produto_id: string; qtd: number };
 
 type Pacote = {
@@ -204,6 +207,7 @@ export async function cotarMelhorEnvio(cepDestino: string, pacotes: Pacote[]): P
         to: { postal_code: cepDestino },
         volumes: pacotes,
         options: { receipt: false, own_hand: false },
+        services: SERVICOS_MELHOR_ENVIO.join(","),
       }),
       signal: AbortSignal.timeout(12000),
     });
@@ -228,7 +232,7 @@ export async function cotarMelhorEnvio(cepDestino: string, pacotes: Pacote[]): P
   const opcoes: OpcaoFrete[] = [];
   for (const item of data) {
     const opcao = lerOpcao(item);
-    if (opcao) opcoes.push(opcao);
+    if (opcao && SERVICOS_MELHOR_ENVIO.includes(Number(opcao.id))) opcoes.push(opcao);
   }
   opcoes.sort((a, b) => a.preco_centavos - b.preco_centavos || (a.prazo_dias ?? 0) - (b.prazo_dias ?? 0));
   return opcoes;
