@@ -36,7 +36,7 @@ const MOTIVO: Record<string, string> = {
   retirada: "Retirada não tem etiqueta.",
   status: "Só pedido pago, ainda sem etiqueta.",
   sem_frete: "Sem o serviço de frete escolhido no checkout.",
-  sem_cpf: "Falta o CPF.",
+  sem_cpf: "Falta o CPF. Dá para adicionar no detalhe do pedido.",
   sem_telefone: "Falta um telefone válido.",
   sem_destino: "Falta o nome ou o e-mail.",
   sem_endereco: "O endereço está incompleto.",
