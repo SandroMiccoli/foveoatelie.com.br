@@ -5,6 +5,7 @@
   --copper: #c87431;
   --copper-press: #b86a2c;
   --line: rgba(237, 230, 217, 0.2);
+  --line-input: rgba(237, 230, 217, 0.42);
   --erro: #cc6456;
   --stock-green: #7fac62;
   --stock-amber: #d1a24a;
@@ -129,7 +130,7 @@ input {
   width: 100%;
   min-height: 48px;
   padding: 0.65rem 0.9rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-input);
   border-radius: 999px;
   background: transparent;
   color: var(--paper);
