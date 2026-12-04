@@ -116,14 +116,17 @@
     if (dados.rastreio) {
       var rastreioLinha = el("p", { class: "rastreio" });
       rastreioLinha.appendChild(document.createTextNode("Rastreio " + dados.rastreio));
-      if (dados.rastreio_url) {
+      var links = dados.rastreio_links && dados.rastreio_links.length
+        ? dados.rastreio_links
+        : dados.rastreio_url ? [{ rotulo: "Acompanhar no Melhor Rastreio", url: dados.rastreio_url }] : [];
+      links.forEach(function (item) {
         rastreioLinha.appendChild(document.createTextNode(" · "));
         rastreioLinha.appendChild(el("a", {
-          href: dados.rastreio_url,
+          href: item.url,
           target: "_blank",
           rel: "noopener noreferrer"
-        }, "ver na transportadora"));
-      }
+        }, item.rotulo));
+      });
       resultado.appendChild(rastreioLinha);
     } else if (dados.rastreio_url) {
       var soLink = document.createElement("p");

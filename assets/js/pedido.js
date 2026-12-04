@@ -287,15 +287,18 @@
     var linha = document.createElement("p");
     linha.className = "pedido-nota";
     linha.appendChild(document.createTextNode("Rastreio " + dados.rastreio));
-    if (dados.rastreio_url) {
+    var links = dados.rastreio_links && dados.rastreio_links.length
+      ? dados.rastreio_links
+      : dados.rastreio_url ? [{ rotulo: "Acompanhar no Melhor Rastreio", url: dados.rastreio_url }] : [];
+    links.forEach(function (item) {
       linha.appendChild(document.createTextNode(" · "));
       var link = document.createElement("a");
-      link.href = dados.rastreio_url;
+      link.href = item.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = "ver na transportadora";
+      link.textContent = item.rotulo;
       linha.appendChild(link);
-    }
+    });
     bloco.appendChild(linha);
     prazo.parentNode.insertBefore(bloco, prazo.nextSibling);
   }
