@@ -383,6 +383,23 @@ function produtosDoPedido(pedido: PedidoEtiqueta): { name: string; quantity: num
   return linhas;
 }
 
+export function motivoSemCarrinho(pedido: PedidoEtiqueta): { log: string; motivo: string } {
+  const classe = classificarPedido(pedido);
+  if (classe.tipo !== "comprar") {
+    const chave = classe.tipo === "fora" ? classe.motivo : classe.tipo;
+    return { log: "classificacao:" + chave, motivo: "O pedido não está apto para compra agora (" + chave + ")." };
+  }
+  if (!pedido.endereco) return { log: "sem endereco", motivo: "Falta o endereço de entrega." };
+  if (!produtosDoPedido(pedido)) return { log: "sem produtos", motivo: "Faltam os produtos ou os preços dos itens." };
+  const qtd = pedido.itens.reduce((soma, item) => soma + item.qtd, 0);
+  const declarado = pedido.subtotal_centavos ??
+    pedido.itens.reduce((soma, item) => soma + (item.preco_unitario_centavos ?? 0) * item.qtd, 0);
+  if (qtd < 1 || declarado < 0) return { log: "quantidade ou valor declarado invalido", motivo: "Quantidade ou valor dos itens inválido." };
+  if (!telefoneMe(pedido.cliente_telefone)) return { log: "sem telefone valido", motivo: "Falta um telefone válido." };
+  if (!cepOk(pedido.endereco.cep)) return { log: "sem cep valido", motivo: "O CEP está inválido." };
+  return { log: "motivo desconhecido", motivo: "Dados do pedido insuficientes." };
+}
+
 export function montarCarrinho(pedido: PedidoEtiqueta, remetente: Remetente): Record<string, unknown> | null {
   const classe = classificarPedido(pedido);
   if (classe.tipo !== "comprar") return null;

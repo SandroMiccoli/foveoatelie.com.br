@@ -12,6 +12,7 @@ import {
   lerRemetente,
   lerUrlImpressao,
   montarCarrinho,
+  motivoSemCarrinho,
   motivoErroMe,
   planoDepoisDoCheckout,
   situacaoCompraMe,
@@ -576,10 +577,13 @@ async function comprar(
   const carrinho: { pedido: PedidoEtiqueta; meId: string; protocolo: string; preco: number | null }[] = [];
   const falhas: { codigo: string; motivo: string; conferir?: boolean; http?: number }[] = [];
   for (const pedido of novos) {
-    const corpo = montarCarrinho(pedido, remetente);
+    const paraCarrinho = { ...pedido, me_status: "" };
+    const corpo = montarCarrinho(paraCarrinho, remetente);
     if (!corpo) {
+      const sem = motivoSemCarrinho(paraCarrinho);
+      console.error("etiquetas: carrinho nao montado", JSON.stringify({ pedido: pedido.codigo, motivo: sem.log }));
       await soltarCompra(url, anonKey, jwt, pedido.id, tentativa, true);
-      falhas.push({ codigo: pedido.codigo, motivo: "Não montei a etiqueta. Nada foi comprado." });
+      falhas.push({ codigo: pedido.codigo, motivo: "Não montei a etiqueta: " + sem.motivo + " Nada foi comprado." });
       continue;
     }
     let res: Response;
