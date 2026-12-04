@@ -14,6 +14,11 @@ window.FoveoCart = (function () {
   "use strict";
 
   var STORAGE_KEY = "foveo-carrinho-v1";
+  var PEDIDO_ABERTO_KEY = "foveo-pedido-aberto-v1";
+  var PEDIDO_ABERTO_VALIDADE_MS = 3 * 24 * 60 * 60 * 1000;
+  // Espelha pagoOuDepois de pedido-status-lib.js (que só carrega em /pedido/ e /rastreio/).
+  var STATUS_PAGOS = ["pago", "etiqueta_gerada", "enviado", "entregue", "pronto_retirada", "retirado"];
+  var STATUS_ENCERRADOS = ["recusado", "cancelado", "expirado", "reembolsado"];
   var ID_RETIRADA = "retirada";
   var ROTULO_RETIRADA = "Retirar em BH (combinar)";
   var MSG_FRETE_INDISPONIVEL = "Não conseguimos calcular o frete agora";
@@ -146,6 +151,85 @@ window.FoveoCart = (function () {
         })
       );
     } catch (e) {}
+  }
+
+  // ---- pedido aberto (limpa a sacola se o pagamento ocorreu fora do site) --
+
+  function assinaturaDaSacola(mapa) {
+    return Object.keys(mapa || {})
+      .filter(function (id) { return mapa[id] > 0; })
+      .sort()
+      .map(function (id) { return id + ":" + mapa[id]; })
+      .join("|");
+  }
+
+  function apagarPedidoAberto() {
+    try { localStorage.removeItem(PEDIDO_ABERTO_KEY); } catch (e) {}
+  }
+
+  function guardarPedidoAberto(id) {
+    if (!id) return;
+    try {
+      localStorage.setItem(
+        PEDIDO_ABERTO_KEY,
+        JSON.stringify({ id: String(id), ts: Date.now(), itens: assinaturaDaSacola(carrinho) })
+      );
+    } catch (e) {}
+  }
+
+  function lerPedidoAberto() {
+    var obj = null;
+    try {
+      obj = JSON.parse(localStorage.getItem(PEDIDO_ABERTO_KEY) || "null");
+    } catch (e) {}
+    if (!obj || typeof obj !== "object" || typeof obj.id !== "string" || typeof obj.ts !== "number" ||
+        Date.now() - obj.ts > PEDIDO_ABERTO_VALIDADE_MS || obj.ts > Date.now() + 60000) {
+      if (obj !== null || localStorage.getItem(PEDIDO_ABERTO_KEY) !== null) apagarPedidoAberto();
+      return null;
+    }
+    return obj;
+  }
+
+  function esvaziarSacolaPaga() {
+    carrinho = {};
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    render();
+  }
+
+  function verificarPedidoAberto() {
+    var aberto;
+    try { aberto = lerPedidoAberto(); } catch (e) { return; }
+    if (!aberto) return;
+    var root = document.querySelector("[data-supabase-url]");
+    if (!root || typeof fetch !== "function") return;
+    var url = (root.getAttribute("data-supabase-url") || "").replace(/\/$/, "");
+    var key = root.getAttribute("data-supabase-key") || "";
+    if (!url || !key) return;
+
+    fetch(url + "/functions/v1/consultar-pedido", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: key },
+      body: JSON.stringify({ pedido_id: aberto.id })
+    })
+      .then(function (res) {
+        return res.json().then(function (dados) {
+          return { ok: res.ok, status: res.status, dados: dados || {} };
+        });
+      })
+      .then(function (r) {
+        if (r.status === 404) { apagarPedidoAberto(); return; }
+        if (!r.ok || !r.dados.status) return;
+        var st = String(r.dados.status).trim().toLowerCase();
+        var atual = lerPedidoAberto();
+        if (!atual || atual.id !== aberto.id) return;
+        if (STATUS_PAGOS.indexOf(st) !== -1) {
+          if (assinaturaDaSacola(carrinho) === atual.itens) esvaziarSacolaPaga();
+          apagarPedidoAberto();
+        } else if (STATUS_ENCERRADOS.indexOf(st) !== -1) {
+          apagarPedidoAberto();
+        }
+      })
+      .catch(function () {});
   }
 
   // ---- catálogo -----------------------------------------------------------
@@ -1030,6 +1114,7 @@ window.FoveoCart = (function () {
           }
           throw new Error((resultado.dados && resultado.dados.erro) || "pagamento_indisponivel");
         }
+        guardarPedidoAberto(resultado.dados.pedido_id);
         window.location.assign(resultado.dados.checkout_url);
       })
       .catch(function (err) {
@@ -1647,6 +1732,7 @@ window.FoveoCart = (function () {
     desenharOpcoes();
     salvarEstado();
     recalcularFreteSePrecisar();
+    verificarPedidoAberto();
     if (/(?:^|[?&])sacola=1(?:&|$)/.test(location.search)) abrir(dom.toggle);
   }
 
