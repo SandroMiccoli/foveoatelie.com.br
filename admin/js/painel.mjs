@@ -551,6 +551,18 @@ export function resumoEtiquetas(entrada) {
   };
 }
 
+/** Uma linha por etiqueta que falhou na compra: "#código: motivo". */
+export function linhasFalhasEtiquetas(body) {
+  const falhas = body && Array.isArray(body.falhas) ? body.falhas : [];
+  return falhas
+    .filter((item) => item && typeof item === "object")
+    .map((item) => {
+      const codigo = typeof item.codigo === "string" ? item.codigo.trim() : "";
+      const motivo = typeof item.motivo === "string" && item.motivo.trim() ? item.motivo.trim() : "Não foi comprada.";
+      return (codigo ? "#" + codigo + ": " : "") + motivo;
+    });
+}
+
 export function linkWhatsApp(telefone) {
   const wa = telefoneParaWa(telefone);
   return wa ? "https://wa.me/" + wa : "";

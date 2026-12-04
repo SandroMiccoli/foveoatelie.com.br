@@ -16,6 +16,7 @@ import {
   linkWhatsApp,
   formatarTelefone,
   linkRastreio,
+  linhasFalhasEtiquetas,
   podeGerarEtiqueta,
   podeImprimirEtiqueta,
   precisaConferirEtiqueta,
@@ -885,6 +886,23 @@ test("resumo da etiqueta avisa saldo curto e não libera a compra", () => {
   });
   assert.equal(ok.podeComprar, true);
   assert.equal(ok.falta, "");
+});
+
+test("compra de etiqueta lista cada falha com o código e o motivo", () => {
+  assert.deepEqual(linhasFalhasEtiquetas({
+    ok: false,
+    mensagem: "Alguma etiqueta não foi comprada. As outras seguiram.",
+    falhas: [
+      { codigo: "261127001", motivo: "O Melhor Envio recusou o carrinho (HTTP 422): agency: inválida. Nada foi comprado.", http: 422 },
+      { codigo: "", motivo: "" },
+      null,
+    ],
+  }), [
+    "#261127001: O Melhor Envio recusou o carrinho (HTTP 422): agency: inválida. Nada foi comprado.",
+    "Não foi comprada.",
+  ]);
+  assert.deepEqual(linhasFalhasEtiquetas({ ok: true, falhas: [] }), []);
+  assert.deepEqual(linhasFalhasEtiquetas(null), []);
 });
 
 test("etiqueta só para envio pago, e o rastreio aponta a transportadora", () => {

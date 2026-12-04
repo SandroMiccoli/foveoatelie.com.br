@@ -22,6 +22,7 @@ import {
   formatarTelefone,
   formatarVelas,
   chamarEtiquetas,
+  linhasFalhasEtiquetas,
   linkRastreio,
   notificarCliente,
   podeGerarEtiqueta,
@@ -1055,6 +1056,11 @@ function paginaPedidos(estado) {
   ]);
 }
 
+function listaFalhasEtiquetas(linhas) {
+  if (!Array.isArray(linhas) || !linhas.length) return null;
+  return el("ul", { class: "fora-lista" }, linhas.map((linha) => el("li", { text: linha })));
+}
+
 function dialogoEtiquetas() {
   if (!etiquetasUi) return null;
   const ui = etiquetasUi;
@@ -1069,6 +1075,7 @@ function dialogoEtiquetas() {
   } else if (ui.fase === "erro") {
     corpo = [
       el("p", { class: "alerta", role: "alert", text: ui.mensagem || "Não deu certo." }),
+      listaFalhasEtiquetas(ui.falhas),
       el("button", { type: "button", class: "botao-texto", "data-etiquetas-fechar": "1", text: "Fechar" }),
     ];
   } else if (ui.fase === "resumo") {
@@ -1123,6 +1130,7 @@ function dialogoEtiquetas() {
   } else if (ui.fase === "pronto") {
     corpo = [
       el("p", { text: ui.mensagem || "Etiquetas geradas." }),
+      listaFalhasEtiquetas(ui.falhas),
       el("div", { class: "confirmacao-acoes" }, [
         el("button", { type: "button", class: "botao", "data-imprimir-formato": "a4", text: "Imprimir em A4" }),
         el("button", {
@@ -2347,6 +2355,7 @@ async function comprarEtiquetas() {
       mensagem: resposta.rede
         ? "Não consegui falar com o servidor. Abra o pedido e confira antes de comprar de novo."
         : mensagemDeResposta(resposta, "Não comprei as etiquetas."),
+      falhas: linhasFalhasEtiquetas(resposta.body),
     };
     pintarRegiao();
     return;
@@ -2356,6 +2365,7 @@ async function comprarEtiquetas() {
     pedidoId,
     titulo,
     mensagem: resposta.body && resposta.body.mensagem ? resposta.body.mensagem : "Etiquetas geradas.",
+    falhas: linhasFalhasEtiquetas(resposta.body),
     pedidoIds: (resposta.body && resposta.body.geradas || []).map((item) => item.id).filter(Boolean),
   };
   await carregarPedidos();
