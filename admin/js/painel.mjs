@@ -542,6 +542,66 @@ export function telefoneParaWa(telefone) {
   return "";
 }
 
+// Prefixo mais longo ganha. +1 é o plano da América do Norte: EUA, Canadá e
+// vários países do Caribe usam o mesmo código, e o número sozinho não separa.
+// A bandeira é a dos EUA; o nome diz EUA/Canadá.
+const PAISES_TELEFONE = [
+  ["351", "Portugal", "🇵🇹"],
+  ["353", "Irlanda", "🇮🇪"],
+  ["591", "Bolívia", "🇧🇴"],
+  ["592", "Guiana", "🇬🇾"],
+  ["593", "Equador", "🇪🇨"],
+  ["594", "Guiana Francesa", "🇬🇫"],
+  ["595", "Paraguai", "🇵🇾"],
+  ["597", "Suriname", "🇸🇷"],
+  ["598", "Uruguai", "🇺🇾"],
+  ["972", "Israel", "🇮🇱"],
+  ["31", "Países Baixos", "🇳🇱"],
+  ["32", "Bélgica", "🇧🇪"],
+  ["33", "França", "🇫🇷"],
+  ["34", "Espanha", "🇪🇸"],
+  ["39", "Itália", "🇮🇹"],
+  ["41", "Suíça", "🇨🇭"],
+  ["44", "Reino Unido", "🇬🇧"],
+  ["49", "Alemanha", "🇩🇪"],
+  ["51", "Peru", "🇵🇪"],
+  ["52", "México", "🇲🇽"],
+  ["54", "Argentina", "🇦🇷"],
+  ["56", "Chile", "🇨🇱"],
+  ["57", "Colômbia", "🇨🇴"],
+  ["58", "Venezuela", "🇻🇪"],
+  ["61", "Austrália", "🇦🇺"],
+  ["81", "Japão", "🇯🇵"],
+  ["1", "EUA/Canadá", "🇺🇸"],
+].sort((a, b) => b[0].length - a[0].length);
+
+function acharPais(digitos) {
+  for (const [codigo, nome, bandeira] of PAISES_TELEFONE) {
+    if (digitos.startsWith(codigo)) return { nome, bandeira };
+  }
+  return null;
+}
+
+/** Brasil devolve bandeira vazia. Fora, o prefixo mais longo; se não houver, 🌐 e só o número. */
+export function descreverTelefone(telefone) {
+  const digitos = digitosDe(telefone);
+  const numero = formatarTelefone(telefone);
+  if (!telefoneInternacional(telefone, digitos)) {
+    return { internacional: false, bandeira: "", nome: "", numero, texto: numero };
+  }
+  const pais = acharPais(digitos);
+  if (!pais) {
+    return { internacional: true, bandeira: "🌐", nome: "", numero, texto: numero };
+  }
+  return {
+    internacional: true,
+    bandeira: pais.bandeira,
+    nome: pais.nome,
+    numero,
+    texto: pais.nome + " · " + numero,
+  };
+}
+
 export function limparRastreio(bruto) {
   return String(bruto || "").trim().replace(/[^A-Za-z0-9-]/g, "").slice(0, 40);
 }

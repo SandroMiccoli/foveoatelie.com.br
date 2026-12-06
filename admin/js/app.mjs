@@ -19,6 +19,7 @@ import {
   formatarData,
   formatarEnderecoCompleto,
   formatarPreco,
+  descreverTelefone,
   formatarTelefone,
   formatarVelas,
   chamarEtiquetas,
@@ -587,9 +588,17 @@ function botaoWa(wa, nome) {
   return a;
 }
 
+function marcaTelefone(info) {
+  return el("span", { class: "tel-pais" }, [
+    el("span", { class: "tel-bandeira", "aria-hidden": "true", text: info.bandeira }),
+    el("span", { class: "tel-rotulo", text: info.texto }),
+  ]);
+}
+
 function linkWaComNumero(wa, nome, telefone) {
-  if (!wa || !telefone) return null;
-  const rotulo = rotuloWa(nome);
+  const info = descreverTelefone(telefone);
+  if (!wa || !info.numero) return null;
+  const rotulo = info.internacional ? rotuloWa(nome) + ", " + info.texto : rotuloWa(nome);
   const a = el("a", {
     class: "wa wa-com-numero",
     href: wa,
@@ -598,8 +607,35 @@ function linkWaComNumero(wa, nome, telefone) {
     "aria-label": rotulo,
     title: rotulo,
   });
-  a.append(document.createTextNode(telefone), iconeWhatsApp());
+  const numero = info.internacional ? marcaTelefone(info) : document.createTextNode(info.numero);
+  a.append(numero, iconeWhatsApp());
   return a;
+}
+
+function grupoContato(telefone, nome) {
+  const wa = botaoWa(linkWhatsApp(telefone), nome);
+  const info = descreverTelefone(telefone);
+  if (!info.internacional) return wa;
+  return el("div", { class: "contato-tel" }, [marcaTelefone(info), wa]);
+}
+
+function linhaPaisTelefone(telefone) {
+  const info = descreverTelefone(telefone);
+  const box = el("p", {
+    id: "venda-pais-telefone",
+    class: "ajuda venda-pais",
+    "aria-live": "polite",
+  });
+  if (info.internacional && info.numero) box.append(marcaTelefone(info));
+  return box;
+}
+
+function pintarPaisTelefone(telefone) {
+  const box = document.getElementById("venda-pais-telefone");
+  if (!box) return;
+  const info = descreverTelefone(telefone);
+  box.replaceChildren();
+  if (info.internacional && info.numero) box.append(marcaTelefone(info));
 }
 
 function celulaCodigo(item) {
@@ -700,7 +736,7 @@ function tabela(linhas) {
       el("td", { "data-campo": "entrega", text: item.entrega }),
       el("td", { "data-campo": "total", text: item.total }),
       el("td", { "data-campo": "status" }, [status]),
-      el("td", { "data-campo": "contato" }, [botaoWa(item.wa, item.cliente)]),
+      el("td", { "data-campo": "contato" }, [grupoContato(linha.cliente_telefone, item.cliente)]),
     ]);
   });
 
@@ -754,7 +790,7 @@ function pilha(linhas) {
           ...(item.wa && item.telefone
             ? [
               el("dt", { text: "WhatsApp" }),
-              el("dd", {}, [linkWaComNumero(item.wa, item.cliente, item.telefone)]),
+              el("dd", {}, [linkWaComNumero(item.wa, item.cliente, linha.cliente_telefone)]),
             ]
             : []),
         ]),
@@ -811,9 +847,8 @@ function valorCpf(pedido) {
 
 function painelDetalhe(pedido) {
   if (!pedido) return null;
-  const telefoneFmt = formatarTelefone(pedido.cliente_telefone);
   const wa = linkWhatsApp(pedido.cliente_telefone);
-  const waValor = linkWaComNumero(wa, pedido.cliente_nome, telefoneFmt) || tracoOu("");
+  const waValor = linkWaComNumero(wa, pedido.cliente_nome, pedido.cliente_telefone) || tracoOu("");
   const data = formatarData(pedido.created_at);
   const liberacao = pedido.mp_liberacao_em ? formatarData(pedido.mp_liberacao_em) : null;
   const frete = pedido.frete || {};
@@ -1231,6 +1266,7 @@ function dialogoVendaManual() {
             class: "ajuda",
             text: "Número de fora do Brasil vai com + e o código do país. Ex.: +54 9 11 2345-6789.",
           }),
+          linhaPaisTelefone(rascunho.telefone),
           campoErro("venda-erro-telefone", vendaErros.telefone),
         ]),
         el("div", { class: "campo" }, [
@@ -3522,7 +3558,11 @@ app.addEventListener("input", (event) => {
       return;
     }
     if (alvo && alvo.id === "venda-nome") { vendaUi = { ...vendaUi, nome: alvo.value }; return; }
-    if (alvo && alvo.id === "venda-telefone") { vendaUi = { ...vendaUi, telefone: alvo.value }; return; }
+    if (alvo && alvo.id === "venda-telefone") {
+      vendaUi = { ...vendaUi, telefone: alvo.value };
+      pintarPaisTelefone(alvo.value);
+      return;
+    }
     if (alvo && alvo.id === "venda-email") { vendaUi = { ...vendaUi, email: alvo.value }; return; }
     if (alvo && alvo.id === "venda-obs") { vendaUi = { ...vendaUi, observacoes: alvo.value }; return; }
     if (alvo && alvo.id === "venda-data") { vendaUi = { ...vendaUi, data: alvo.value }; return; }

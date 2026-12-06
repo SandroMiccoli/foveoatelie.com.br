@@ -634,6 +634,7 @@ td[data-campo="entrega"] {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
+  flex-wrap: wrap;
   gap: 0.35em;
   min-width: 0;
   min-height: 0;
@@ -646,6 +647,65 @@ td[data-campo="entrega"] {
   letter-spacing: inherit;
   line-height: inherit;
   vertical-align: baseline;
+}
+
+.tel-pais {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35em;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+}
+
+.tel-bandeira {
+  flex: none;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 1.05em;
+  line-height: 1;
+}
+
+.tel-rotulo {
+  min-width: 0;
+}
+
+.contato-tel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  max-width: 18rem;
+  min-width: 0;
+  text-align: left;
+}
+
+td[data-campo="contato"]:has(.contato-tel),
+.lista-clientes td[data-campo="contato"]:has(.contato-tel) {
+  white-space: normal;
+  text-align: left;
+  width: auto;
+  max-width: 18rem;
+}
+
+a.tel-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35em;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.pedido-pais {
+  margin: 0.75rem 0 0;
+  max-width: 100%;
+}
+
+.venda-pais:empty {
+  display: none;
+  margin: 0;
 }
 
 .wa-com-numero:hover {

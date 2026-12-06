@@ -14,6 +14,7 @@ import {
   formatarVelas,
   lerSessao,
   linkWhatsApp,
+  descreverTelefone,
   formatarTelefone,
   linksRastreio,
   limparRastreio,
@@ -229,6 +230,50 @@ test("telefone de outro país aparece com + e abre WhatsApp; Brasil não muda", 
   assert.equal(linkWhatsApp("+" + quinze), "https://wa.me/" + quinze);
   assert.equal(formatarTelefone("55119999999999"), "");
   assert.equal(linkWhatsApp("55119999999999"), "https://wa.me/55119999999999");
+});
+
+test("bandeira e país só aparecem fora do Brasil", () => {
+  const argentina = descreverTelefone("+54 9 11 2345-6789");
+  assert.equal(argentina.internacional, true);
+  assert.equal(argentina.nome, "Argentina");
+  assert.equal(argentina.bandeira, "🇦🇷");
+  assert.equal(argentina.numero, "+549 112 345 6789");
+  assert.equal(argentina.texto, "Argentina · +549 112 345 6789");
+  assert.equal(descreverTelefone("5491123456789").nome, "Argentina");
+
+  const portugal = descreverTelefone("+351 912 345 678");
+  assert.equal(portugal.nome, "Portugal");
+  assert.equal(portugal.bandeira, "🇵🇹");
+  assert.match(portugal.texto, /^Portugal · \+/);
+
+  const eua = descreverTelefone("+1 202 555 1234");
+  assert.equal(eua.nome, "EUA/Canadá");
+  assert.equal(eua.bandeira, "🇺🇸");
+  assert.equal(eua.texto, "EUA/Canadá · +1 202 555 1234");
+
+  const uruguai = descreverTelefone("+598 99 123 456");
+  assert.equal(uruguai.nome, "Uruguai");
+  assert.equal(uruguai.bandeira, "🇺🇾");
+  assert.equal(descreverTelefone("+58 412 123 4567").nome, "Venezuela");
+
+  const celular = descreverTelefone("31996099111");
+  const com55 = descreverTelefone("5531996099111");
+  const mais55 = descreverTelefone("+55 (31) 99609-9111");
+  assert.equal(celular.internacional, false);
+  assert.equal(celular.bandeira, "");
+  assert.equal(celular.nome, "");
+  assert.equal(celular.texto, "(31) 99609-9111");
+  assert.equal(com55.bandeira, "");
+  assert.equal(com55.texto, formatarTelefone("5531996099111"));
+  assert.equal(mais55.internacional, false);
+  assert.equal(mais55.bandeira, "");
+
+  const desconhecido = descreverTelefone("+86 138 0013 8000");
+  assert.equal(desconhecido.internacional, true);
+  assert.equal(desconhecido.bandeira, "🌐");
+  assert.equal(desconhecido.nome, "");
+  assert.equal(desconhecido.texto, desconhecido.numero);
+  assert.match(desconhecido.numero, /^\+86/);
 });
 
 test("a lista de etiquetas explica telefone de outro país", async () => {
@@ -1610,7 +1655,13 @@ test("o painel tem o botão e o diálogo de venda manual", async () => {
   assert.match(app, /pedidoNotificaCliente/);
   assert.match(css, /\.dialogo-venda/);
   assert.match(css, /\.venda-vela/);
-  assert.match(telas, /formatarTelefone\(cliente\.telefone\)/);
+  assert.match(telas, /descreverTelefone\(cliente\.telefone\)/);
+  assert.match(telas, /tel-bandeira/);
+  assert.match(telas, /aria-hidden": "true"/);
+  assert.match(app, /venda-pais-telefone/);
+  assert.match(app, /tel-bandeira/);
+  assert.match(css, /\.tel-bandeira/);
+  assert.match(css, /aria-hidden|flex:\s*none/);
   assert.match(telas, /pedidoManual\(pedido\)/);
   assert.match(telas, /text: "Manual"/);
   assert.match(readme, /admin_registrar_venda_manual/);

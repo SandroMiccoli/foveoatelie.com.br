@@ -8,7 +8,7 @@ import {
   formatarDataCurta,
   formatarPreco,
   formatarQuantidadeMovimento,
-  formatarTelefone,
+  descreverTelefone,
   formatarVelas,
   contatoResposta,
   linkWhatsApp,
@@ -969,12 +969,26 @@ function resumoClientes(lista, total) {
   return total + (total === 1 ? " cliente." : " clientes.");
 }
 
+function marcaTelefone(info) {
+  return el("span", { class: "tel-pais" }, [
+    el("span", { class: "tel-bandeira", "aria-hidden": "true", text: info.bandeira }),
+    el("span", { class: "tel-rotulo", text: info.texto }),
+  ]);
+}
+
+function grupoContato(telefone, nome) {
+  const wa = botaoWa(linkWhatsApp(telefone), nome);
+  const info = descreverTelefone(telefone);
+  if (!info.internacional) return wa;
+  return el("div", { class: "contato-tel" }, [marcaTelefone(info), wa]);
+}
+
 function tabelaClientes(clientes, aberta) {
   const corpo = clientes.map((cliente) => {
     const ultima = formatarDataCurta(cliente.ultimaCompra);
     const tempo = el("time", { text: ultima ? ultima.texto : "—" });
     if (ultima) tempo.setAttribute("datetime", ultima.iso);
-    const wa = botaoWa(linkWhatsApp(cliente.telefone), cliente.nome);
+    const wa = grupoContato(cliente.telefone, cliente.nome);
     const marcada = aberta && aberta.chave === cliente.chave;
     return el("tr", {
       class: marcada ? "pedido-linha aberta" : "pedido-linha",
@@ -995,6 +1009,7 @@ function tabelaClientes(clientes, aberta) {
     const tempo = el("time", { text: ultima ? ultima.texto : "—" });
     if (ultima) tempo.setAttribute("datetime", ultima.iso);
     const marcada = aberta && aberta.chave === cliente.chave;
+    const info = descreverTelefone(cliente.telefone);
     const wa = linkWhatsApp(cliente.telefone);
     return el("li", {}, [
       el("article", {
@@ -1013,6 +1028,7 @@ function tabelaClientes(clientes, aberta) {
           el("dt", { text: "Última compra" }),
           el("dd", {}, [tempo]),
         ]),
+        info.internacional ? el("p", { class: "pedido-pais" }, [marcaTelefone(info)]) : null,
         wa ? el("p", { class: "pedido-wa" }, [botaoWa(wa, cliente.nome)]) : null,
       ]),
     ]);
@@ -1038,7 +1054,11 @@ function tabelaClientes(clientes, aberta) {
 }
 
 function painelCliente(cliente) {
+  const info = descreverTelefone(cliente.telefone);
   const wa = linkWhatsApp(cliente.telefone);
+  const numero = info.internacional
+    ? marcaTelefone(info)
+    : document.createTextNode(info.numero || cliente.telefone);
   const compras = cliente.pedidos.length
     ? el("ol", { class: "compras" }, cliente.pedidos.map((pedido) => {
       const data = formatarData(pedido.created_at);
@@ -1093,12 +1113,19 @@ function painelCliente(cliente) {
         el("span", { class: "detalhe-rotulo", text: "WhatsApp" }),
         el("div", { class: "detalhe-valor" }, [
           wa
-            ? el("a", {
-              href: wa,
-              target: "_blank",
-              rel: "noopener noreferrer",
-              text: formatarTelefone(cliente.telefone) || cliente.telefone,
-            })
+            ? info.internacional
+              ? el("a", {
+                href: wa,
+                class: "tel-link",
+                target: "_blank",
+                rel: "noopener noreferrer",
+              }, [numero])
+              : el("a", {
+                href: wa,
+                target: "_blank",
+                rel: "noopener noreferrer",
+                text: info.numero || cliente.telefone,
+              })
             : el("span", { text: "—" }),
         ]),
       ]),
@@ -1423,12 +1450,22 @@ function painelResumo(estado) {
         const tempo = el("time", { text: data ? data.texto : "—" });
         if (data) tempo.setAttribute("datetime", data.iso);
         const nome = item.nome || "Sem nome";
-        const partes = [];
-        if (item.whatsapp) partes.push(formatarTelefone(item.whatsapp) || item.whatsapp);
-        if (item.email) partes.push(item.email);
-        if (!partes.length && item.contato) partes.push(item.contato);
-        const contato = partes.join(" · ") || "Sem contato";
-        return el("li", {}, [tempo, el("p", { text: nome + " — " + contato })]);
+        const pedacos = [];
+        if (item.whatsapp) {
+          const info = descreverTelefone(item.whatsapp);
+          if (info.numero) pedacos.push(info.internacional ? marcaTelefone(info) : info.numero);
+          else pedacos.push(item.whatsapp);
+        }
+        if (item.email) pedacos.push(item.email);
+        if (!pedacos.length && item.contato) pedacos.push(item.contato);
+        if (!pedacos.length) pedacos.push("Sem contato");
+        const paragrafo = el("p");
+        paragrafo.append(document.createTextNode(nome + " — "));
+        pedacos.forEach((pedaco, indice) => {
+          if (indice) paragrafo.append(document.createTextNode(" · "));
+          paragrafo.append(typeof pedaco === "string" ? document.createTextNode(pedaco) : pedaco);
+        });
+        return el("li", {}, [tempo, paragrafo]);
       })),
     ])
     : null;
@@ -1467,13 +1504,16 @@ function campoLink(rotulo, href, texto, rotuloAcessivel) {
   if (!href || !texto) {
     dd.textContent = "—";
   } else {
-    const attrs = { href, text: texto };
+    const attrs = { href };
     if (rotuloAcessivel) attrs["aria-label"] = rotuloAcessivel;
     if (href.startsWith("http")) {
       attrs.target = "_blank";
       attrs.rel = "noopener noreferrer";
     }
-    dd.append(el("a", attrs));
+    if (typeof texto !== "string") attrs.class = "tel-link";
+    const a = el("a", attrs);
+    a.append(typeof texto === "string" ? document.createTextNode(texto) : texto);
+    dd.append(a);
   }
   return [el("dt", { text: rotulo }), dd];
 }
@@ -1482,14 +1522,15 @@ function camposDeContato(resposta) {
   const contato = contatoResposta(resposta);
   if (contato.modo === "novo") {
     const pessoa = contato.nome.trim();
-    const zap = formatarTelefone(contato.whatsapp);
+    const info = descreverTelefone(contato.whatsapp);
+    const rotuloWa = pessoa ? "WhatsApp de " + pessoa : "Abrir WhatsApp";
     return [
       ...campoResposta("Nome completo", contato.nome),
       ...campoLink(
         "WhatsApp",
         linkWhatsApp(contato.whatsapp),
-        zap,
-        pessoa ? "WhatsApp de " + pessoa : "Abrir WhatsApp",
+        info.internacional ? marcaTelefone(info) : info.numero,
+        info.internacional ? rotuloWa + ", " + info.texto : rotuloWa,
       ),
       ...campoLink(
         "E-mail",
