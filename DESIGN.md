@@ -155,6 +155,10 @@ Campos e a marca `teste` são retos. O botão Entrar é uma pílula, no mesmo ra
 
 A palavra `teste` em papel, borda de 1px em cobre, ao lado do código. Não some da lista.
 
+### Selo Manual
+
+A palavra `Manual` no mesmo selo de cobre, ao lado do código de venda registrada fora do site. Aparece na lista, no detalhe e em Embalar.
+
 ## Do's and Don'ts
 
 ### Do

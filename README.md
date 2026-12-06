@@ -16,4 +16,6 @@ Abra http://127.0.0.1:4173
 
 A etapa 4 acrescenta funções de etiqueta, webhook do Melhor Envio, e-mail e rastreio. O deploy continua manual: ver `supabase/functions/README.md`. Migrations novas ficam em `supabase/migrations/` e rodam no SQL editor do projeto foveo-loja. Não usar `supabase db push`.
 
+A migration `20261205120000_admin_venda_manual.sql` cria `pedidos.origem` e a RPC `admin_registrar_venda_manual`. Rodar no SQL editor **antes** de publicar o painel com o botão “Registrar venda manual”. A venda entra já paga, baixa o estoque uma vez (mesmo gatilho das baixas do site), conta no Início pelo `pago_em`, e não dispara Mercado Pago, etiqueta do Melhor Envio nem e-mail ao cliente. Cancelar usa o status `cancelado` que já devolve o estoque.
+
 A página pública de rastreio está em `rastreio/` e o script do pedido pago em `vitrine/assets/js/pedido.js`. Os dois são para copiar no branch `main`. Não misture `admin` em `main`: este branch não tem a vitrine.

@@ -97,6 +97,20 @@ import {
   mensagemDeResposta,
   salvarCpfPedido,
   validarCpf,
+  ENTREGAS_MANUAL,
+  FORMAS_PAGAMENTO_MANUAL,
+  gerarChaveVenda,
+  lerReais,
+  mensagemVendaRegistrada,
+  opcoesStatusPedido,
+  pedidoManual,
+  pedidoNotificaCliente,
+  precoSugeridoCentavos,
+  rascunhoVendaVazio,
+  reaisParaCampo,
+  registrarVendaManual,
+  totalVelasRascunho,
+  validarVendaManual,
 } from "../admin/js/painel.mjs";
 
 test("só o e-mail do ateliê administra", () => {
@@ -1370,6 +1384,160 @@ test("a migration de Para embalar grava embalado_em, histórico e pedido_id nos 
   assert.match(sql, /e7c73b3f-24c3-4c9a-91e2-10f92ba1c556/);
   assert.match(sql, /261127001/);
 });
+
+
+test("preço sugerido da venda manual espelha a regra da loja", () => {
+  assert.equal(precoSugeridoCentavos(0), 0);
+  assert.equal(precoSugeridoCentavos(1), 6000);
+  assert.equal(precoSugeridoCentavos(2), 11000);
+  assert.equal(precoSugeridoCentavos(3), 15000);
+  assert.equal(precoSugeridoCentavos(4), 21000);
+  assert.equal(precoSugeridoCentavos(5), 26000);
+  assert.equal(precoSugeridoCentavos(6), 30000);
+  assert.equal(reaisParaCampo(11050), "110,50");
+  assert.equal(lerReais("110"), 11000);
+  assert.equal(lerReais("110,5"), 11050);
+  assert.equal(lerReais("R$ 1.234,50"), 123450);
+  assert.equal(lerReais("1,234"), null);
+  assert.equal(lerReais(""), null);
+});
+
+test("validar venda manual exige nome, pelo menos uma vela e total", () => {
+  const velas = [
+    { id: "acolher", nome: "Acolher", disponivel: 10 },
+    { id: "despertar", nome: "Despertar", disponivel: 2 },
+  ];
+  const base = rascunhoVendaVazio(velas, new Date("2026-12-05T15:00:00-03:00"), "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  const vazio = validarVendaManual(base, velas, new Date("2026-12-05T15:00:00-03:00"));
+  assert.equal(vazio.ok, false);
+  assert.ok(vazio.erros.velas);
+  assert.ok(vazio.erros.nome);
+  assert.ok(vazio.erros.total);
+
+  const ok = validarVendaManual({
+    ...base,
+    quantidades: { acolher: "2", despertar: "" },
+    nome: "Maria",
+    total: "110,00",
+    forma: FORMAS_PAGAMENTO_MANUAL[0],
+    entrega: ENTREGAS_MANUAL[0].valor,
+    data: "2026-12-05",
+  }, velas, new Date("2026-12-05T15:00:00-03:00"));
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.corpo.p_itens, [{ produto_id: "acolher", qtd: 2 }]);
+  assert.equal(ok.corpo.p_total_centavos, 11000);
+  assert.equal(ok.corpo.p_cliente_nome, "Maria");
+  assert.equal(ok.corpo.p_idempotency_key, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+
+  const semEstoque = validarVendaManual({
+    ...base,
+    quantidades: { acolher: "", despertar: "3" },
+    nome: "Maria",
+    total: "150,00",
+  }, velas, new Date("2026-12-05T15:00:00-03:00"));
+  assert.equal(semEstoque.ok, false);
+  assert.match(semEstoque.erros.velas, /Despertar/);
+  assert.equal(totalVelasRascunho({ acolher: "2", despertar: "1" }), 3);
+  assert.match(gerarChaveVenda({ randomUUID: () => "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }), /bbbbbbbb/);
+});
+
+test("pedido manual: selo, status sem reembolso e sem etiqueta", () => {
+  const manual = pedidoFixture({ origem: "manual", frete: { id: "combinada", servico: "Entrega combinada" }, entrega_tipo: "retirada" });
+  const site = pedidoFixture({ origem: "site" });
+  assert.equal(pedidoManual(manual), true);
+  assert.equal(pedidoManual(site), false);
+  assert.equal(pedidoNotificaCliente(manual), false);
+  assert.equal(pedidoNotificaCliente(site), true);
+  assert.equal(rotuloEntrega(manual), "Entrega combinada");
+  assert.ok(!opcoesStatusPedido(manual).includes("reembolsado"));
+  assert.ok(!opcoesStatusPedido(manual).includes("pendente"));
+  assert.ok(opcoesStatusPedido(manual).includes("cancelado"));
+  assert.deepEqual(opcoesStatusPedido({ ...manual, status: "cancelado" }), ["cancelado"]);
+  assert.equal(podeGerarEtiqueta({ ...manual, entrega_tipo: "envio", status: "pago" }), false);
+  assert.equal(podeImprimirEtiqueta({ ...manual, me_order_id: 1, me_status: "released" }), false);
+  assert.equal(precisaConferirEtiqueta({ ...manual, entrega_tipo: "envio", me_status: "pending" }), false);
+  assert.match(rotuloEtiquetaEmbalar(manual), /manual/i);
+  assert.equal(normalizarPedido({ origem: "manual" }).origem, "manual");
+  assert.equal(normalizarPedido({}).origem, "site");
+  assert.match(mensagemVendaRegistrada({ codigo: "261205001", ja: false }), /#261205001/);
+  assert.match(mensagemVendaRegistrada({ codigo: "261205001", ja: true }), /já estava registrada/);
+  assert.match(mensagemVendaRegistrada({ codigo: "261205001", aviso: "reserva_em_risco" }), /reserva/);
+  assert.match(mensagemDeAcao({ erro: "estoque", produto_nome: "Acolher", disponivel: 1 }), /1 disponível/);
+  assert.match(mensagemDeAcao({ erro: "itens_invalidos" }), /vela/);
+});
+
+test("registrar venda manual chama a RPC com os parâmetros p_", async () => {
+  const chamadas = [];
+  const fetchSpy = async (url, init) => {
+    chamadas.push({ url, body: init.body });
+    return resposta(200, { ok: true, id: "1", codigo: "261205001", status: "pago", total_centavos: 11000, ja: false });
+  };
+  const cfg = { url: "https://exemplo.supabase.co", anonKey: "anon" };
+  const corpo = {
+    p_itens: [{ produto_id: "acolher", qtd: 2 }],
+    p_cliente_nome: "Maria",
+    p_total_centavos: 11000,
+    p_forma_pagamento: "Pix direto",
+    p_entrega: "combinada",
+    p_data: "2026-12-05",
+    p_cliente_telefone: null,
+    p_cliente_email: null,
+    p_observacoes: null,
+    p_idempotency_key: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  };
+  const r = await registrarVendaManual(cfg, "tok", corpo, fetchSpy);
+  assert.equal(r.ok, true);
+  assert.match(chamadas[0].url, /rpc\/admin_registrar_venda_manual$/);
+  assert.deepEqual(JSON.parse(chamadas[0].body), corpo);
+});
+
+test("a migration de venda manual baixa estoque uma vez, marca e-mails e exige admin", async () => {
+  const sql = await readFile(
+    new URL("../supabase/migrations/20261205120000_admin_venda_manual.sql", import.meta.url),
+    "utf8",
+  );
+  const semComentario = sql.replace(/--.*$/gm, "");
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS origem/);
+  assert.match(sql, /DEFAULT 'site'/);
+  assert.match(sql, /admin_registrar_venda_manual\(/);
+  assert.match(sql, /SECURITY DEFINER/);
+  assert.match(sql, /SET search_path = pg_catalog/);
+  assert.match(sql, /public\.is_admin\(\)/);
+  assert.match(sql, /private\.marcar_pedido_estoque/);
+  assert.match(sql, /foveo\.estoque_obs/);
+  assert.match(sql, /Venda manual/);
+  assert.match(sql, /INSERT INTO public\.pedido_emails/);
+  assert.match(sql, /enviado_em/);
+  assert.match(sql, /pagamento_confirmado/);
+  assert.match(sql, /origem.*manual|'manual'/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.admin_registrar_venda_manual/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.admin_registrar_venda_manual/);
+  assert.doesNotMatch(semComentario, /GRANT[^;]*TO anon/i);
+  assert.doesNotMatch(semComentario, /mp_order_id\s*=/);
+  assert.doesNotMatch(semComentario, /me_order_id\s*=/);
+  assert.doesNotMatch(semComentario, /admin_ajuste_estoque/);
+});
+
+test("o painel tem o botão e o diálogo de venda manual", async () => {
+  const app = await readFile(new URL("../admin/js/app.mjs", import.meta.url), "utf8");
+  const css = await readFile(new URL("../admin/css/admin.css", import.meta.url), "utf8");
+  const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const design = await readFile(new URL("../DESIGN.md", import.meta.url), "utf8");
+  assert.match(app, /Registrar venda manual/);
+  assert.match(app, /data-venda-manual/);
+  assert.match(app, /form-venda-manual/);
+  assert.match(app, /seloManual|text: "Manual"/);
+  assert.match(app, /Cancelar venda manual/);
+  assert.match(app, /pedidoNotificaCliente/);
+  assert.match(css, /\.dialogo-venda/);
+  assert.match(css, /\.venda-vela/);
+  assert.match(telas, /pedidoManual\(pedido\)/);
+  assert.match(telas, /text: "Manual"/);
+  assert.match(readme, /admin_registrar_venda_manual/);
+  assert.match(design, /Selo Manual/);
+});
+
 
 test("o painel tem a rota e o item de menu Para embalar", async () => {
   const app = await readFile(new URL("../admin/js/app.mjs", import.meta.url), "utf8");

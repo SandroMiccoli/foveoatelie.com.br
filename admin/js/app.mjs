@@ -49,7 +49,6 @@ import {
   mensagemReembolsar,
   nivelStatus,
   normalizarCaminho,
-  opcoesStatus,
   proximoRail,
   reembolsarPedido,
   METRICA_REAIS,
@@ -105,6 +104,20 @@ import {
   validarCpf,
   validarMotivo,
   validarPeriodo,
+  ENTREGAS_MANUAL,
+  FORMAS_PAGAMENTO_MANUAL,
+  diaSp,
+  gerarChaveVenda,
+  mensagemVendaRegistrada,
+  opcoesStatusPedido,
+  pedidoManual,
+  pedidoNotificaCliente,
+  precoSugeridoCentavos,
+  rascunhoVendaVazio,
+  reaisParaCampo,
+  registrarVendaManual,
+  totalVelasRascunho,
+  validarVendaManual,
 } from "./painel.mjs";
 import { mioloAvisos, mioloClientes, mioloEmbalar, mioloEstoque, mioloInicio, mioloRespostas, paginaAvisos, paginaClientes, paginaEmbalar, paginaEstoque, paginaInicio, paginaRespostas } from "./telas.mjs";
 
@@ -123,6 +136,11 @@ let historicoAberto = [];
 let avisoPedido = "";
 let confirmacao = null;
 let etiquetasUi = null;
+let vendaUi = null;
+let vendaVelas = [];
+let vendaErros = {};
+let vendaAviso = "";
+let vendaSalvando = false;
 let notasRascunho = "";
 let cpfEditando = false;
 let cpfRascunho = "";
@@ -495,6 +513,7 @@ function limparSobrepostos() {
   confirmacao = null;
   notasRascunho = "";
   fecharCpf();
+  fecharVendaManual();
   velaAbertaId = "";
   clienteAbertoChave = "";
   movimentosAbertos = [];
@@ -520,6 +539,10 @@ function seloTeste() {
   return el("span", { class: "selo", text: "teste" });
 }
 
+function seloManual() {
+  return el("span", { class: "selo", text: "Manual" });
+}
+
 function vista(linha) {
   const data = formatarData(linha.created_at);
   const telefone = formatarTelefone(linha.cliente_telefone);
@@ -528,6 +551,7 @@ function vista(linha) {
     id: linha.id,
     codigo: linha.codigo ? "#" + linha.codigo : "—",
     teste: linha.teste,
+    manual: pedidoManual(linha),
     dataTexto: data ? data.texto : "—",
     dataIso: data ? data.iso : "",
     cliente: linha.cliente_nome || "—",
@@ -580,6 +604,7 @@ function linkWaComNumero(wa, nome, telefone) {
 
 function celulaCodigo(item) {
   const partes = [document.createTextNode(item.codigo)];
+  if (item.manual) partes.push(seloManual());
   if (item.teste) partes.push(seloTeste());
   const td = el("td", { "data-campo": "codigo" });
   td.append(...partes);
@@ -695,6 +720,7 @@ function pilha(linhas) {
     if (item.dataIso) tempo.setAttribute("datetime", item.dataIso);
     const codigo = el("h2", {}, [
       el("span", { class: "codigo", text: item.codigo }),
+      item.manual ? seloManual() : null,
       item.teste ? seloTeste() : null,
     ]);
     const aberta = pedidoAbertoId === item.id;
@@ -791,7 +817,7 @@ function painelDetalhe(pedido) {
   const data = formatarData(pedido.created_at);
   const liberacao = pedido.mp_liberacao_em ? formatarData(pedido.mp_liberacao_em) : null;
   const frete = pedido.frete || {};
-  const opcoes = opcoesStatus(pedido.entrega_tipo).map((valor) =>
+  const opcoes = opcoesStatusPedido(pedido).map((valor) =>
     el("option", {
       value: valor,
       text: rotuloStatus(valor),
@@ -844,6 +870,7 @@ function painelDetalhe(pedido) {
     el("div", { class: "detalhe-topo" }, [
       el("h2", { id: "detalhe-titulo" }, [
         el("span", { class: "codigo", text: pedido.codigo ? "#" + pedido.codigo : "Pedido" }),
+        pedidoManual(pedido) ? seloManual() : null,
         pedido.teste ? seloTeste() : null,
       ]),
       el("button", {
@@ -864,11 +891,13 @@ function painelDetalhe(pedido) {
       campoDetalhe("CPF", valorCpf(pedido)),
       campoDetalhe(
         "Entrega",
-        pedido.entrega_tipo === "retirada"
+        pedidoManual(pedido)
+          ? tracoOu(rotuloEntrega(pedido))
+          : pedido.entrega_tipo === "retirada"
           ? tracoOu("Retirada em BH")
           : tracoOu(formatarEnderecoCompleto(pedido.endereco)),
       ),
-      pedido.entrega_tipo === "envio"
+      pedido.entrega_tipo === "envio" && !pedidoManual(pedido)
         ? campoDetalhe(
           "Transportadora",
           tracoOu(
@@ -883,10 +912,16 @@ function painelDetalhe(pedido) {
       campoDetalhe("Frete", tracoOu(formatarPreco(pedido.frete_centavos))),
       campoDetalhe("Total", tracoOu(formatarPreco(pedido.total_centavos))),
       campoDetalhe("Pagamento", tracoOu(pedido.forma_pagamento)),
-      campoDetalhe("Taxa Mercado Pago", tracoOu(formatarPreco(pedido.mp_taxa_centavos))),
-      campoDetalhe("Líquido recebido", tracoOu(formatarPreco(pedido.mp_liquido_centavos))),
-      campoDetalhe("Liberação", tracoOu(liberacao ? liberacao.texto : "")),
-      pedido.entrega_tipo === "envio"
+      pedidoManual(pedido)
+        ? null
+        : campoDetalhe("Taxa Mercado Pago", tracoOu(formatarPreco(pedido.mp_taxa_centavos))),
+      pedidoManual(pedido)
+        ? null
+        : campoDetalhe("Líquido recebido", tracoOu(formatarPreco(pedido.mp_liquido_centavos))),
+      pedidoManual(pedido)
+        ? null
+        : campoDetalhe("Liberação", tracoOu(liberacao ? liberacao.texto : "")),
+      pedido.entrega_tipo === "envio" && !pedidoManual(pedido)
         ? campoDetalhe(
           "Rastreio",
           pedido.rastreio
@@ -909,7 +944,7 @@ function painelDetalhe(pedido) {
         ? campoDetalhe("Melhor Envio", tracoOu(rotuloMeStatus(pedido.me_status)))
         : null,
     ].filter(Boolean)),
-    pedido.entrega_tipo === "envio" && !pedido.teste
+    pedido.entrega_tipo === "envio" && !pedido.teste && !pedidoManual(pedido)
       ? el("div", { class: "detalhe-bloco" }, [
         el("h3", { text: "Etiqueta" }),
         precisaConferirEtiqueta(pedido)
@@ -978,6 +1013,16 @@ function painelDetalhe(pedido) {
         text: "Salvar notas",
       }),
     ]),
+    pedidoManual(pedido) && pedido.status !== "cancelado"
+      ? el("div", { class: "detalhe-bloco" }, [
+        el("button", {
+          type: "button",
+          class: "botao-texto botao-perigoso-texto",
+          "data-cancelar-manual": pedido.id,
+          text: "Cancelar venda manual",
+        }),
+      ])
+      : null,
     pedido.teste
       ? el("div", { class: "detalhe-bloco" }, [
         el("button", {
@@ -1032,6 +1077,7 @@ function mioloPedidos(estado) {
         : null,
     ]),
     dialogoEtiquetas(),
+    dialogoVendaManual(),
   ]);
 }
 
@@ -1039,6 +1085,12 @@ function paginaPedidos(estado) {
   return el("div", { class: "pagina pagina-pedidos" }, [
     titulo("Pedidos"),
     el("div", { class: "acoes-pedidos" }, [
+      el("button", {
+        type: "button",
+        class: "botao botao-secundario",
+        "data-venda-manual": "1",
+        text: "Registrar venda manual",
+      }),
       el("button", {
         type: "button",
         class: "botao",
@@ -1059,6 +1111,219 @@ function paginaPedidos(estado) {
 function listaFalhasEtiquetas(linhas) {
   if (!Array.isArray(linhas) || !linhas.length) return null;
   return el("ul", { class: "fora-lista" }, linhas.map((linha) => el("li", { text: linha })));
+}
+
+
+function campoErro(id, texto) {
+  return texto
+    ? el("p", { id: id, class: "alerta", role: "alert", text: texto })
+    : null;
+}
+
+function dialogoVendaManual() {
+  if (!vendaUi) return null;
+  const rascunho = vendaUi;
+  const velas = vendaVelas;
+  const salvando = vendaSalvando;
+  const aviso = vendaAviso
+    ? el("p", { class: "alerta", role: "alert", text: vendaAviso })
+    : null;
+  const linhasVelas = velas.length
+    ? velas.map((vela) => {
+      const qtd = rascunho.quantidades[vela.id] || "";
+      const idCampo = "venda-qtd-" + vela.id;
+      return el("div", { class: "venda-vela" }, [
+        el("div", { class: "venda-vela-info" }, [
+          el("label", { for: idCampo, text: vela.nome }),
+          el("span", {
+            class: "venda-vela-estoque",
+            text: vela.disponivel == null
+              ? ""
+              : (vela.disponivel < 1 ? "Sem estoque" : vela.disponivel + " no estoque"),
+          }),
+        ]),
+        el("input", {
+          id: idCampo,
+          name: "qtd-" + vela.id,
+          type: "number",
+          inputmode: "numeric",
+          min: "0",
+          max: "99",
+          step: "1",
+          value: qtd,
+          "data-venda-qtd": vela.id,
+          "aria-label": "Quantidade de " + vela.nome,
+          disabled: salvando ? "disabled" : null,
+        }),
+      ]);
+    })
+    : [el("p", { text: "Carregando as velas." }), el("span", { class: "barra" })];
+
+  const formaOpts = FORMAS_PAGAMENTO_MANUAL.map((valor) =>
+    el("option", {
+      value: valor,
+      text: valor,
+      selected: rascunho.forma === valor ? "selected" : null,
+    }),
+  );
+  const entregaOpts = ENTREGAS_MANUAL.map((item) =>
+    el("option", {
+      value: item.valor,
+      text: item.rotulo,
+      selected: rascunho.entrega === item.valor ? "selected" : null,
+    }),
+  );
+
+  return el("div", { class: "etiquetas-camada venda-camada", "data-venda-fundo": "1" }, [
+    el("div", {
+      class: "dialogo-etiquetas dialogo-venda",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-labelledby": "venda-titulo",
+    }, [
+      el("h2", { id: "venda-titulo", tabindex: "-1", text: "Registrar venda manual" }),
+      el("p", {
+        class: "venda-lede",
+        text: "Venda feita fora do site: Pix direto, dinheiro ou maquininha. Entra na lista como paga e baixa o estoque.",
+      }),
+      aviso,
+      el("form", { id: "form-venda-manual", novalidate: "novalidate" }, [
+        el("fieldset", { class: "venda-velas", disabled: salvando || !velas.length ? "disabled" : null }, [
+          el("legend", { text: "Velas" }),
+          ...linhasVelas,
+          campoErro("venda-erro-velas", vendaErros.velas),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-nome", text: "Nome da cliente" }),
+          el("input", {
+            id: "venda-nome",
+            name: "nome",
+            type: "text",
+            autocomplete: "name",
+            maxlength: "120",
+            required: "required",
+            value: rascunho.nome,
+            "aria-invalid": vendaErros.nome ? "true" : null,
+            "aria-describedby": vendaErros.nome ? "venda-erro-nome" : null,
+            disabled: salvando ? "disabled" : null,
+          }),
+          campoErro("venda-erro-nome", vendaErros.nome),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-telefone", text: "Telefone (opcional)" }),
+          el("input", {
+            id: "venda-telefone",
+            name: "telefone",
+            type: "tel",
+            inputmode: "tel",
+            autocomplete: "tel",
+            maxlength: "20",
+            value: rascunho.telefone,
+            "aria-invalid": vendaErros.telefone ? "true" : null,
+            "aria-describedby": vendaErros.telefone ? "venda-erro-telefone" : null,
+            disabled: salvando ? "disabled" : null,
+          }),
+          campoErro("venda-erro-telefone", vendaErros.telefone),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-email", text: "E-mail (opcional)" }),
+          el("input", {
+            id: "venda-email",
+            name: "email",
+            type: "email",
+            autocomplete: "email",
+            maxlength: "120",
+            value: rascunho.email,
+            "aria-invalid": vendaErros.email ? "true" : null,
+            "aria-describedby": vendaErros.email ? "venda-erro-email" : null,
+            disabled: salvando ? "disabled" : null,
+          }),
+          campoErro("venda-erro-email", vendaErros.email),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-total", text: "Valor total (R$)" }),
+          el("input", {
+            id: "venda-total",
+            name: "total",
+            type: "text",
+            inputmode: "decimal",
+            autocomplete: "off",
+            value: rascunho.total,
+            "aria-invalid": vendaErros.total ? "true" : null,
+            "aria-describedby": vendaErros.total ? "venda-erro-total" : "venda-ajuda-total",
+            disabled: salvando ? "disabled" : null,
+          }),
+          el("p", {
+            id: "venda-ajuda-total",
+            class: "ajuda",
+            text: "Sugestão da loja: R$ 60 cada, 2 por R$ 110, 3 por R$ 150. Pode editar.",
+          }),
+          campoErro("venda-erro-total", vendaErros.total),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-forma", text: "Forma de pagamento" }),
+          el("select", {
+            id: "venda-forma",
+            name: "forma",
+            disabled: salvando ? "disabled" : null,
+          }, formaOpts),
+          campoErro("venda-erro-forma", vendaErros.forma),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-entrega", text: "Entrega" }),
+          el("select", {
+            id: "venda-entrega",
+            name: "entrega",
+            disabled: salvando ? "disabled" : null,
+          }, entregaOpts),
+          campoErro("venda-erro-entrega", vendaErros.entrega),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-data", text: "Data da venda" }),
+          el("input", {
+            id: "venda-data",
+            name: "data",
+            type: "date",
+            value: rascunho.data,
+            max: diaSp(new Date()),
+            "aria-invalid": vendaErros.data ? "true" : null,
+            "aria-describedby": vendaErros.data ? "venda-erro-data" : null,
+            disabled: salvando ? "disabled" : null,
+          }),
+          campoErro("venda-erro-data", vendaErros.data),
+        ]),
+        el("div", { class: "campo" }, [
+          el("label", { for: "venda-obs", text: "Observações (opcional)" }),
+          el("textarea", {
+            id: "venda-obs",
+            name: "observacoes",
+            rows: "3",
+            maxlength: "1000",
+            text: rascunho.observacoes,
+            "aria-invalid": vendaErros.observacoes ? "true" : null,
+            "aria-describedby": vendaErros.observacoes ? "venda-erro-obs" : null,
+            disabled: salvando ? "disabled" : null,
+          }),
+          campoErro("venda-erro-obs", vendaErros.observacoes),
+        ]),
+        el("div", { class: "confirmacao-acoes" }, [
+          el("button", {
+            type: "submit",
+            class: "botao",
+            disabled: salvando || !velas.length ? "disabled" : null,
+            text: salvando ? "Registrando…" : "Registrar venda",
+          }),
+          el("button", {
+            type: "button",
+            class: "botao-texto",
+            "data-venda-fechar": "1",
+            disabled: salvando ? "disabled" : null,
+            text: "Cancelar",
+          }),
+        ]),
+      ]),
+    ]),
+  ]);
 }
 
 function dialogoEtiquetas() {
@@ -2427,6 +2692,144 @@ async function imprimirEtiquetas(formato, pedidoId) {
   pintarRegiao();
 }
 
+
+function fecharVendaManual() {
+  vendaUi = null;
+  vendaVelas = [];
+  vendaErros = {};
+  vendaAviso = "";
+  vendaSalvando = false;
+}
+
+async function abrirVendaManual() {
+  if (vendaSalvando) return;
+  fecharDetalhe();
+  etiquetasUi = null;
+  vendaErros = {};
+  vendaAviso = "";
+  vendaSalvando = false;
+  vendaVelas = [];
+  vendaUi = rascunhoVendaVazio([], new Date(), gerarChaveVenda());
+  pintarRegiao();
+  const titulo = document.getElementById("venda-titulo");
+  if (titulo) titulo.focus();
+  await carregarVelasVenda();
+}
+
+async function carregarVelasVenda() {
+  if (!vendaUi) return;
+  let produtos = await listarProdutos(config, sessao.access_token, fetch);
+  let linhas = await listarLinhasEstoque(config, sessao.access_token, fetch);
+  if (!vendaUi) return;
+  if ([produtos, linhas].some((item) => item.status === 401 && !(item.body && item.body.code === "42501"))) {
+    const seguiu = await renovarSePreciso(produtos.status === 401 ? produtos : linhas);
+    if (seguiu === "saiu" || !vendaUi) return;
+    if (seguiu === "renovou") {
+      produtos = await listarProdutos(config, sessao.access_token, fetch);
+      linhas = await listarLinhasEstoque(config, sessao.access_token, fetch);
+      if (!vendaUi) return;
+    }
+  }
+  if (!produtos.ok || !linhas.ok) {
+    const falha = !produtos.ok ? produtos : linhas;
+    vendaAviso = falha.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeLeitura(falha.status, falha.body, "do estoque");
+    pintarRegiao();
+    return;
+  }
+  const juntas = juntarEstoque(produtos.linhas, linhas.linhas).filter((vela) => vela.ativo !== false);
+  vendaVelas = juntas;
+  const quantidades = {};
+  for (const vela of juntas) {
+    quantidades[vela.id] = (vendaUi.quantidades && vendaUi.quantidades[vela.id]) || "";
+  }
+  vendaUi = { ...vendaUi, quantidades };
+  if (!vendaUi.totalEditado) {
+    const sugerido = precoSugeridoCentavos(totalVelasRascunho(quantidades));
+    vendaUi = { ...vendaUi, total: sugerido ? reaisParaCampo(sugerido) : "" };
+  }
+  pintarRegiao();
+}
+
+function lerCamposVendaDoForm(form) {
+  if (!vendaUi || !(form instanceof HTMLFormElement)) return;
+  const quantidades = { ...vendaUi.quantidades };
+  for (const vela of vendaVelas) {
+    const campo = form.querySelector('[data-venda-qtd="' + vela.id + '"]');
+    if (campo) quantidades[vela.id] = campo.value;
+  }
+  const nome = form.elements.nome ? form.elements.nome.value : vendaUi.nome;
+  const telefone = form.elements.telefone ? form.elements.telefone.value : vendaUi.telefone;
+  const email = form.elements.email ? form.elements.email.value : vendaUi.email;
+  const total = form.elements.total ? form.elements.total.value : vendaUi.total;
+  const forma = form.elements.forma ? form.elements.forma.value : vendaUi.forma;
+  const entrega = form.elements.entrega ? form.elements.entrega.value : vendaUi.entrega;
+  const data = form.elements.data ? form.elements.data.value : vendaUi.data;
+  const observacoes = form.elements.observacoes ? form.elements.observacoes.value : vendaUi.observacoes;
+  return {
+    ...vendaUi,
+    quantidades,
+    nome,
+    telefone,
+    email,
+    total,
+    forma,
+    entrega,
+    data,
+    observacoes,
+  };
+}
+
+function atualizarSugestaoTotal(rascunho) {
+  if (rascunho.totalEditado) return rascunho;
+  const sugerido = precoSugeridoCentavos(totalVelasRascunho(rascunho.quantidades));
+  return { ...rascunho, total: sugerido ? reaisParaCampo(sugerido) : "" };
+}
+
+async function enviarVendaManual(form) {
+  if (!vendaUi || vendaSalvando) return;
+  const rascunho = lerCamposVendaDoForm(form);
+  vendaUi = rascunho;
+  const validado = validarVendaManual(rascunho, vendaVelas, new Date());
+  if (!validado.ok) {
+    vendaErros = validado.erros;
+    vendaAviso = "";
+    pintarRegiao();
+    const primeiro = document.querySelector("#form-venda-manual [aria-invalid=true], #form-venda-manual .alerta");
+    if (primeiro && primeiro.focus) primeiro.focus();
+    return;
+  }
+  vendaErros = {};
+  vendaAviso = "";
+  vendaSalvando = true;
+  pintarRegiao();
+  let resultado = await registrarVendaManual(config, sessao.access_token, validado.corpo, fetch);
+  if (!resultado.ok && resultado.status === 401 && !(resultado.body && resultado.body.code === "42501")) {
+    const seguiu = await renovarSePreciso(resultado);
+    if (seguiu === "saiu") return;
+    if (seguiu === "renovou") {
+      resultado = await registrarVendaManual(config, sessao.access_token, validado.corpo, fetch);
+    }
+  }
+  vendaSalvando = false;
+  if (!resultado.ok) {
+    vendaAviso = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeAcao(resultado.body, "Não foi possível registrar a venda.");
+    pintarRegiao();
+    return;
+  }
+  const nota = mensagemVendaRegistrada(resultado.body);
+  fecharVendaManual();
+  await carregarPedidos();
+  if (resultado.body && resultado.body.id) {
+    await abrirPedido(resultado.body.id);
+  }
+  avisoPedido = nota;
+  pintarRegiao();
+}
+
 async function pedirMudancaStatus(pedidoId, novoStatus) {
   const pedido = pedidosBrutos.find((p) => p.id === pedidoId);
   if (!pedido || !novoStatus || novoStatus === pedido.status) {
@@ -2483,7 +2886,7 @@ async function aplicarStatus(pedidoId, novoStatus) {
     : novoStatus === "pronto_retirada"
     ? "pronto_retirada"
     : "";
-  if (eventoEmail && resultado.body && resultado.body.ja !== true) {
+  if (eventoEmail && resultado.body && resultado.body.ja !== true && pedidoNotificaCliente(pedido)) {
     const aviso = await notificarCliente(config, sessao.access_token, pedidoId, eventoEmail, fetch);
     if (!aviso.ok && !aviso.rede) {
       avisoPedido = mensagemDeAcao(aviso.body, "O status mudou, mas o e-mail não saiu.");
@@ -2804,6 +3207,39 @@ app.addEventListener("click", (event) => {
     pintarRegiao();
     return;
   }
+  const abrirVenda = event.target.closest("[data-venda-manual]");
+  if (abrirVenda) {
+    abrirVendaManual();
+    return;
+  }
+  const fecharVenda = event.target.closest("[data-venda-fechar]");
+  if (fecharVenda) {
+    if (vendaSalvando) return;
+    fecharVendaManual();
+    pintarRegiao();
+    return;
+  }
+  const fundoVenda = event.target.closest("[data-venda-fundo]");
+  if (fundoVenda && event.target === fundoVenda) {
+    if (vendaSalvando) return;
+    fecharVendaManual();
+    pintarRegiao();
+    return;
+  }
+  const cancelarManual = event.target.closest("[data-cancelar-manual]");
+  if (cancelarManual) {
+    const pedidoId = cancelarManual.getAttribute("data-cancelar-manual");
+    const pedido = pedidosBrutos.find((p) => p.id === pedidoId);
+    confirmacao = {
+      tipo: "cancelar",
+      pedidoId,
+      texto: mensagemCancelar(pedido),
+      simLabel: "Cancelar venda",
+      status: "cancelado",
+    };
+    pintarRegiao();
+    return;
+  }
   const quarta = event.target.closest("[data-etiquetas-quarta]");
   if (quarta) {
     abrirResumoEtiquetas("");
@@ -3012,6 +3448,21 @@ app.addEventListener("change", (event) => {
     pedirMudancaStatus(statusSel.getAttribute("data-status-pedido"), statusSel.value);
     return;
   }
+  const formVenda = event.target.closest("#form-venda-manual");
+  if (formVenda && vendaUi) {
+    if (event.target && event.target.id === "venda-forma") {
+      vendaUi = { ...vendaUi, forma: event.target.value };
+      return;
+    }
+    if (event.target && event.target.id === "venda-entrega") {
+      vendaUi = { ...vendaUi, entrega: event.target.value };
+      return;
+    }
+    if (event.target && event.target.id === "venda-data") {
+      vendaUi = { ...vendaUi, data: event.target.value };
+      return;
+    }
+  }
   const form = event.target.closest("#filtros-pedidos");
   if (form) lerFiltrosDoForm(form);
 });
@@ -3046,6 +3497,29 @@ app.addEventListener("input", (event) => {
     pintarRegiaoClientes();
     return;
   }
+  const formVenda = event.target.closest("#form-venda-manual");
+  if (formVenda && vendaUi) {
+    const alvo = event.target;
+    if (alvo && alvo.hasAttribute("data-venda-qtd")) {
+      const quantidades = { ...vendaUi.quantidades, [alvo.getAttribute("data-venda-qtd")]: alvo.value };
+      let proximo = { ...vendaUi, quantidades };
+      proximo = atualizarSugestaoTotal(proximo);
+      vendaUi = proximo;
+      const totalCampo = document.getElementById("venda-total");
+      if (totalCampo && !vendaUi.totalEditado) totalCampo.value = vendaUi.total;
+      return;
+    }
+    if (alvo && alvo.id === "venda-total") {
+      vendaUi = { ...vendaUi, total: alvo.value, totalEditado: true };
+      return;
+    }
+    if (alvo && alvo.id === "venda-nome") { vendaUi = { ...vendaUi, nome: alvo.value }; return; }
+    if (alvo && alvo.id === "venda-telefone") { vendaUi = { ...vendaUi, telefone: alvo.value }; return; }
+    if (alvo && alvo.id === "venda-email") { vendaUi = { ...vendaUi, email: alvo.value }; return; }
+    if (alvo && alvo.id === "venda-obs") { vendaUi = { ...vendaUi, observacoes: alvo.value }; return; }
+    if (alvo && alvo.id === "venda-data") { vendaUi = { ...vendaUi, data: alvo.value }; return; }
+    return;
+  }
   const form = event.target.closest("#filtros-pedidos");
   if (form && event.target.name === "busca") {
     lerFiltrosDoForm(form);
@@ -3074,6 +3548,12 @@ app.addEventListener("keydown", (event) => {
     if (cpfEditando && event.target.id === "cpf-pedido") {
       event.preventDefault();
       cancelarCpf();
+      return;
+    }
+    if (vendaUi && !vendaSalvando) {
+      event.preventDefault();
+      fecharVendaManual();
+      pintarRegiao();
       return;
     }
     if (etiquetasUi && etiquetasUi.fase !== "comprando" && etiquetasUi.fase !== "imprimindo") {
@@ -3119,6 +3599,11 @@ app.addEventListener("submit", (event) => {
   if (form.id === "form-entrar") {
     event.preventDefault();
     enviarEntrada(form);
+    return;
+  }
+  if (form.id === "form-venda-manual") {
+    event.preventDefault();
+    enviarVendaManual(form);
     return;
   }
   if (form.id === "filtros-pedidos") {

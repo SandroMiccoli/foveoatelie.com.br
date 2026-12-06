@@ -120,6 +120,7 @@ export const SELECT_PEDIDOS = [
   "me_preco_centavos",
   "etiqueta_em",
   "embalado_em",
+  "origem",
 ].join(",");
 
 export function emailEhAdmin(email) {
@@ -252,6 +253,34 @@ export function opcoesStatus(entregaTipo) {
   return [...STATUS_ENVIO, ...fora.filter((s) => !STATUS_ENVIO.includes(s))];
 }
 
+/** Venda feita fora do site: registrada no painel, já paga, sem Mercado Pago. */
+export function pedidoManual(pedido) {
+  return Boolean(pedido) && pedido.origem === "manual";
+}
+
+/**
+ * Venda manual não tem etiqueta, reembolso pelo Mercado Pago nem volta a
+ * "aguardando pagamento". Cancelada, a venda fica cancelada: para refazer,
+ * registre outra, porque o estoque já voltou.
+ */
+export function opcoesStatusPedido(pedido) {
+  const todas = opcoesStatus(pedido && pedido.entrega_tipo);
+  if (!pedidoManual(pedido)) return todas;
+  if (pedido.status === "cancelado") return ["cancelado"];
+  const permitidas = todas.filter((status) =>
+    status !== "pendente"
+    && status !== "reembolsado"
+    && status !== "expirado"
+    && status !== "recusado"
+    && status !== "etiqueta_gerada");
+  return permitidas;
+}
+
+/** O e-mail automático ao cliente nunca sai para venda manual. */
+export function pedidoNotificaCliente(pedido) {
+  return !pedidoManual(pedido);
+}
+
 function centavosOuNulo(valor) {
   if (typeof valor === "number" && Number.isFinite(valor)) return Math.round(valor);
   if (typeof valor === "string" && /^-?\d+$/.test(valor)) return Number(valor);
@@ -339,6 +368,7 @@ export function normalizarPedido(row) {
     me_preco_centavos: centavosOuNulo(row.me_preco_centavos),
     etiqueta_em: typeof row.etiqueta_em === "string" ? row.etiqueta_em : "",
     embalado_em: typeof row.embalado_em === "string" ? row.embalado_em : "",
+    origem: row.origem === "manual" ? "manual" : "site",
   };
 }
 
@@ -388,7 +418,9 @@ export function formatarCidadeUf(endereco) {
 
 export function rotuloEntrega(pedido) {
   if (!pedido) return "—";
-  if (pedido.entrega_tipo === "retirada") return "Retirada";
+  if (pedido.entrega_tipo === "retirada") {
+    return pedido.frete && pedido.frete.id === "combinada" ? "Entrega combinada" : "Retirada";
+  }
   const lugar = formatarCidadeUf(pedido.endereco);
   return lugar ? "Envio · " + lugar : "Envio";
 }
@@ -506,14 +538,14 @@ export function rotuloMeStatus(status) {
 }
 
 export function precisaConferirEtiqueta(pedido) {
-  if (!pedido || pedido.teste || pedido.entrega_tipo !== "envio") return false;
+  if (!pedido || pedido.teste || pedidoManual(pedido) || pedido.entrega_tipo !== "envio") return false;
   const fase = typeof pedido.me_status === "string" ? pedido.me_status.trim().toLowerCase() : "";
   if (fase === "precisa_conferir") return true;
   return fase === "pendente" && Boolean(pedido.me_order_id) && pedido.status === "pago" && !pedido.rastreio;
 }
 
 export function podeGerarEtiqueta(pedido) {
-  if (!pedido || pedido.teste || pedido.entrega_tipo !== "envio") return false;
+  if (!pedido || pedido.teste || pedidoManual(pedido) || pedido.entrega_tipo !== "envio") return false;
   if (pedido.status !== "pago") return false;
   if (pedido.me_order_id && pedido.rastreio) return false;
   if (precisaConferirEtiqueta(pedido)) return false;
@@ -523,7 +555,7 @@ export function podeGerarEtiqueta(pedido) {
 }
 
 export function podeImprimirEtiqueta(pedido) {
-  if (!pedido || pedido.teste || !pedido.me_order_id) return false;
+  if (!pedido || pedido.teste || pedidoManual(pedido) || !pedido.me_order_id) return false;
   if (precisaConferirEtiqueta(pedido)) return false;
   return ["pago", "etiqueta_gerada", "enviado", "entregue"].includes(pedido.status);
 }
@@ -830,6 +862,7 @@ export function tempoDesde(valor, agora) {
 /** Situação da etiqueta no card de embalar. */
 export function rotuloEtiquetaEmbalar(pedido) {
   if (!pedido) return "";
+  if (pedidoManual(pedido)) return "Sem etiqueta (venda manual)";
   if (pedido.entrega_tipo === "retirada") return "Sem etiqueta (retirada)";
   const fase = rotuloMeStatus(pedido.me_status);
   if (pedido.rastreio) return "Etiqueta gerada" + (fase ? " · " + fase : "");
@@ -1206,6 +1239,25 @@ export function mensagemDeAcao(corpo, fallback) {
   if (erro === "use_reembolso") return "Reembolso passa pelo Mercado Pago, não pela troca de status.";
   if (erro === "nao_embalavel") return "Só pedido pago, ainda não enviado, pode ser marcado como embalado.";
   if (erro === "status_invalido") return "Esse status não é aceito.";
+  if (erro === "chave_invalida") return "Não consegui identificar esta venda. Feche o formulário e abra de novo.";
+  if (erro === "nome_invalido") return "Informe o nome do cliente.";
+  if (erro === "email_invalido") return "Esse e-mail não parece válido.";
+  if (erro === "telefone_invalido") return "Use o telefone com DDD, por exemplo (31) 99999-0000.";
+  if (erro === "notas_longas") return "As observações passaram de 1000 caracteres.";
+  if (erro === "forma_invalida") return "Escolha a forma de pagamento.";
+  if (erro === "entrega_invalida") return "Escolha o tipo de entrega.";
+  if (erro === "data_futura") return "A data não pode ser no futuro.";
+  if (erro === "data_antiga") return "A data passou de um ano atrás.";
+  if (erro === "itens_invalidos") return "Informe a quantidade de pelo menos uma vela.";
+  if (erro === "valor_invalido") return "Informe o valor total em reais, por exemplo 110,00.";
+  if (erro === "estoque") {
+    const nome = corpo && typeof corpo.produto_nome === "string" ? corpo.produto_nome : "essa vela";
+    const disp = corpo && Number.isFinite(Number(corpo.disponivel)) ? Number(corpo.disponivel) : null;
+    if (disp == null) return "Estoque insuficiente de " + nome + ".";
+    return disp < 1
+      ? "Não há " + nome + " disponível no estoque."
+      : "Só há " + rotuloDisponivel(disp) + " de " + nome + ".";
+  }
   if (erro === "mp_recusou") return "O Mercado Pago recusou o reembolso.";
   if (erro === "ja_reembolsado") {
     return "O Mercado Pago informa que esse pagamento já foi reembolsado.";
@@ -1473,6 +1525,199 @@ export async function confirmarReembolso(config, accessToken, pedidoId, origem, 
   const corpo = { p_pedido_id: pedidoId };
   if (origem) corpo.p_origem = origem;
   return chamarRpc(config, accessToken, "admin_confirmar_reembolso", corpo, fetchImpl);
+}
+
+export const FORMAS_PAGAMENTO_MANUAL = ["Pix direto", "Dinheiro", "Cartão maquininha", "Outro"];
+
+export const ENTREGAS_MANUAL = [
+  { valor: "combinada", rotulo: "Entrega combinada" },
+  { valor: "retirada", rotulo: "Retirada" },
+  { valor: "envio", rotulo: "Envio" },
+];
+
+export const LIMITE_VELAS_VENDA = 99;
+export const LIMITE_DIAS_VENDA_PASSADA = 366;
+const TOTAL_MAXIMO_VENDA_CENTAVOS = 10_000_000;
+
+/** Espelha public.calcular_preco_centavos: 1 = R$ 60, 2 = R$ 110, a cada 3 soma R$ 150. */
+export function precoSugeridoCentavos(qtd) {
+  const n = Number(qtd);
+  if (!Number.isInteger(n) || n < 1) return 0;
+  const trios = Math.floor(n / 3);
+  const resto = n % 3;
+  return trios * 15000 + (resto === 0 ? 0 : resto === 1 ? 6000 : 11000);
+}
+
+export function reaisParaCampo(centavos) {
+  if (typeof centavos !== "number" || !Number.isFinite(centavos) || centavos < 0) return "";
+  const inteiro = Math.floor(centavos / 100);
+  const resto = String(Math.round(centavos % 100)).padStart(2, "0");
+  return inteiro + "," + resto;
+}
+
+/** "110", "110,5", "R$ 1.234,50" → centavos. Vazio ou fora do formato → null. */
+export function lerReais(texto) {
+  const limpo = String(texto == null ? "" : texto)
+    .replace(/R\$/gi, "")
+    .replace(/\s/g, "");
+  if (!limpo) return null;
+  let normal = limpo;
+  if (normal.includes(",")) {
+    if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$/.test(normal)) return null;
+    normal = normal.replace(/\./g, "").replace(",", ".");
+  } else if (!/^\d+(\.\d{1,2})?$/.test(normal)) {
+    return null;
+  }
+  const valor = Number(normal);
+  if (!Number.isFinite(valor)) return null;
+  return Math.round(valor * 100);
+}
+
+export function gerarChaveVenda(cripto) {
+  const c = cripto || (typeof globalThis !== "undefined" ? globalThis.crypto : null);
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+function quantidadeDoCampo(valor) {
+  const texto = String(valor == null ? "" : valor).trim();
+  if (!texto) return { n: 0 };
+  if (!/^\d{1,3}$/.test(texto)) return { erro: true };
+  return { n: Number(texto) };
+}
+
+export function totalVelasRascunho(quantidades) {
+  let total = 0;
+  for (const valor of Object.values(quantidades || {})) {
+    const lida = quantidadeDoCampo(valor);
+    if (!lida.erro) total += lida.n;
+  }
+  return total;
+}
+
+export function rascunhoVendaVazio(velas, agora, chave) {
+  const quantidades = {};
+  for (const vela of velas || []) quantidades[vela.id] = "";
+  return {
+    chave: chave || gerarChaveVenda(),
+    quantidades,
+    nome: "",
+    telefone: "",
+    email: "",
+    observacoes: "",
+    total: "",
+    totalEditado: false,
+    forma: FORMAS_PAGAMENTO_MANUAL[0],
+    entrega: ENTREGAS_MANUAL[0].valor,
+    data: diaSp(agora instanceof Date ? agora : new Date(agora)),
+  };
+}
+
+/**
+ * Confere o formulário de venda manual e monta o corpo da RPC. O servidor
+ * confere tudo de novo. Aqui só se evita a ida e volta por erro de digitação.
+ */
+export function validarVendaManual(rascunho, velas, agora) {
+  const erros = {};
+  const hoje = diaSp(agora instanceof Date ? agora : new Date(agora));
+  const itens = [];
+  let totalVelas = 0;
+  for (const vela of velas || []) {
+    const lida = quantidadeDoCampo(rascunho.quantidades && rascunho.quantidades[vela.id]);
+    if (lida.erro || lida.n > LIMITE_VELAS_VENDA) {
+      erros.velas = "Use números inteiros, de 0 a " + LIMITE_VELAS_VENDA + ".";
+      continue;
+    }
+    if (lida.n < 1) continue;
+    if (vela.disponivel != null && lida.n > vela.disponivel) {
+      erros.velas = vela.disponivel < 1
+        ? "Não há " + vela.nome + " disponível no estoque."
+        : "Só há " + rotuloDisponivel(vela.disponivel) + " de " + vela.nome + ".";
+      continue;
+    }
+    itens.push({ produto_id: vela.id, qtd: lida.n });
+    totalVelas += lida.n;
+  }
+  if (!erros.velas && totalVelas < 1) erros.velas = "Informe a quantidade de pelo menos uma vela.";
+  if (!erros.velas && totalVelas > LIMITE_VELAS_VENDA) {
+    erros.velas = "A venda passa de " + LIMITE_VELAS_VENDA + " velas.";
+  }
+
+  const nome = String(rascunho.nome || "").trim();
+  if (nome.length < 2) erros.nome = "Informe o nome do cliente.";
+  else if (nome.length > 120) erros.nome = "O nome passou de 120 caracteres.";
+
+  const telefone = String(rascunho.telefone || "").replace(/\D/g, "");
+  if (telefone && (telefone.length < 10 || telefone.length > 13)) {
+    erros.telefone = "Use o telefone com DDD, por exemplo (31) 99999-0000.";
+  }
+
+  const email = String(rascunho.email || "").trim().toLowerCase();
+  if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120)) {
+    erros.email = "Esse e-mail não parece válido.";
+  }
+
+  const observacoes = String(rascunho.observacoes || "").trim();
+  if (observacoes.length > 1000) erros.observacoes = "As observações passaram de 1000 caracteres.";
+
+  const centavos = lerReais(rascunho.total);
+  if (centavos == null || centavos < 1 || centavos > TOTAL_MAXIMO_VENDA_CENTAVOS) {
+    erros.total = "Informe o valor total em reais, por exemplo 110,00.";
+  }
+
+  if (!FORMAS_PAGAMENTO_MANUAL.includes(rascunho.forma)) erros.forma = "Escolha a forma de pagamento.";
+  if (!ENTREGAS_MANUAL.some((e) => e.valor === rascunho.entrega)) erros.entrega = "Escolha o tipo de entrega.";
+
+  const data = String(rascunho.data || "").trim();
+  if (data) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+      erros.data = "Informe a data da venda.";
+    } else if (data > hoje) {
+      erros.data = "A data não pode ser no futuro.";
+    } else if (data < somarDias(hoje, -LIMITE_DIAS_VENDA_PASSADA)) {
+      erros.data = "A data passou de um ano atrás.";
+    }
+  }
+
+  if (Object.keys(erros).length) return { ok: false, erros };
+  return {
+    ok: true,
+    erros: {},
+    corpo: {
+      p_itens: itens,
+      p_cliente_nome: nome,
+      p_total_centavos: centavos,
+      p_forma_pagamento: rascunho.forma,
+      p_entrega: rascunho.entrega,
+      p_data: data || hoje,
+      p_cliente_telefone: telefone || null,
+      p_cliente_email: email || null,
+      p_observacoes: observacoes || null,
+      p_idempotency_key: rascunho.chave,
+    },
+  };
+}
+
+export async function registrarVendaManual(config, accessToken, corpo, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_registrar_venda_manual", corpo, fetchImpl);
+}
+
+export function mensagemVendaRegistrada(body) {
+  const codigo = body && typeof body.codigo === "string" && body.codigo ? "#" + body.codigo : "A venda";
+  if (body && body.ja === true) {
+    return codigo + " já estava registrada. O estoque não foi baixado de novo.";
+  }
+  let texto = codigo + " registrada como paga. O estoque das velas foi baixado.";
+  if (body && body.aviso === "reserva_em_risco") {
+    texto += " Atenção: há reserva do checkout maior que o estoque que sobrou. Confira a página Estoque.";
+  }
+  return texto;
 }
 
 async function lerTabela(config, accessToken, caminho, fetchImpl, signal) {

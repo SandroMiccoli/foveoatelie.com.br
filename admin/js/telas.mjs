@@ -24,6 +24,7 @@ import {
   rotuloReservado,
   rotuloStatus,
   rotuloTipoAviso,
+  pedidoManual,
 } from "./painel.mjs";
 
 function el(tag, attrs, children) {
@@ -849,6 +850,7 @@ function cartaoEmbalar(pedido, estado) {
     el("article", { class: "pedido embalar-cartao", "aria-labelledby": "embalar-" + pedido.id }, [
       el("h2", { id: "embalar-" + pedido.id }, [
         el("span", { class: "codigo", text: pedido.codigo || "—" }),
+        pedidoManual(pedido) ? el("span", { class: "selo", text: "Manual" }) : null,
         pedido.teste ? el("span", { class: "marca-baixo", text: "teste" }) : null,
       ]),
       el("dl", {}, [
