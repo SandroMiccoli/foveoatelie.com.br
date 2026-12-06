@@ -33,6 +33,10 @@ import {
   lerRastreioGerado,
   uuidPedido,
   montarCarrinho,
+  motivoSemCarrinho,
+  MOTIVO_TELEFONE_ESTRANGEIRO,
+  telefoneForaDoBrasil,
+  telefoneMe,
   ipClienteRastreio,
   planoDepoisDoCheckout,
   planoImpressao,
@@ -179,6 +183,53 @@ test("só envio pago e completo entra no carrinho", () => {
     me_status: "cancelled",
     status: "pago",
   })).tipo, "conferir");
+});
+
+test("etiqueta do Melhor Envio continua só com telefone brasileiro", () => {
+  assert.equal(telefoneMe("31999990000"), "31999990000");
+  assert.equal(telefoneMe("5531999990000"), "31999990000");
+  assert.equal(telefoneMe("(31) 3333-4444"), "3133334444");
+  assert.equal(telefoneMe("+55 (31) 99609-9111"), "31996099111");
+  assert.equal(telefoneMe("+54 9 11 2345-6789"), null);
+  assert.equal(telefoneMe("5491123456789"), null);
+  assert.equal(telefoneMe("+1 202 555 1234"), "12025551234");
+  assert.equal(telefoneForaDoBrasil("+54 9 11 2345-6789"), true);
+  assert.equal(telefoneForaDoBrasil("5491123456789"), true);
+  assert.equal(telefoneForaDoBrasil("+1 202 555 1234"), true);
+  assert.equal(telefoneForaDoBrasil("+55 (31) 99609-9111"), false);
+  assert.equal(telefoneForaDoBrasil("31999990000"), false);
+  assert.equal(telefoneForaDoBrasil("12025551234"), false);
+  assert.equal(telefoneForaDoBrasil("123"), false);
+
+  const br = montarCarrinho(pedido(), remetente);
+  assert.ok(br);
+  assert.equal((br.to as { phone: string }).phone, "31999990000");
+  const com55 = montarCarrinho(pedido({ cliente_telefone: "553133334444" }), remetente);
+  assert.ok(com55);
+  assert.equal((com55.to as { phone: string }).phone, "3133334444");
+
+  assert.deepEqual(classificarPedido(pedido({ cliente_telefone: "5491123456789" })), {
+    tipo: "fora",
+    motivo: "telefone_estrangeiro",
+  });
+  assert.equal(montarCarrinho(pedido({ cliente_telefone: "+54 9 11 2345-6789" }), remetente), null);
+  const eua = classificarPedido(pedido({ cliente_telefone: "+1 202 555 1234" }));
+  const vazio = classificarPedido(pedido({ cliente_telefone: "" }));
+  const curto = classificarPedido(pedido({ cliente_telefone: "123" }));
+  assert.equal(eua.tipo, "fora");
+  assert.equal(vazio.tipo, "fora");
+  assert.equal(curto.tipo, "fora");
+  if (eua.tipo === "fora") assert.equal(eua.motivo, "telefone_estrangeiro");
+  if (vazio.tipo === "fora") assert.equal(vazio.motivo, "sem_telefone");
+  if (curto.tipo === "fora") assert.equal(curto.motivo, "sem_telefone");
+  assert.equal(classificarPedido(pedido({ cliente_telefone: "12025551234" })).tipo, "comprar");
+
+  const sem = motivoSemCarrinho(pedido({ cliente_telefone: "5491123456789" }));
+  assert.equal(sem.log, "classificacao:telefone_estrangeiro");
+  assert.equal(sem.motivo, MOTIVO_TELEFONE_ESTRANGEIRO);
+  assert.match(sem.motivo, /telefone brasileiro/);
+  assert.equal(sem.motivo.includes("549"), false);
+  assert.equal(sem.log.includes("549"), false);
 });
 
 test("só solta a compra se o DELETE deu certo e a etiqueta segue sem pagamento", async () => {

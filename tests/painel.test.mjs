@@ -201,6 +201,50 @@ test("velas, entrega e WhatsApp", () => {
   assert.equal(formatarTelefone("123"), "");
 });
 
+test("telefone de outro país aparece com + e abre WhatsApp; Brasil não muda", () => {
+  assert.equal(formatarTelefone("553133334444"), "(31) 3333-4444");
+  assert.equal(formatarTelefone("+55 (31) 99609-9111"), "(31) 99609-9111");
+  assert.equal(linkWhatsApp("+55 (31) 3333-4444"), "https://wa.me/553133334444");
+  assert.equal(linkWhatsApp("3133334444"), "https://wa.me/553133334444");
+
+  assert.equal(formatarTelefone("+54 9 11 2345-6789"), "+549 112 345 6789");
+  assert.equal(formatarTelefone("5491123456789"), "+549 112 345 6789");
+  assert.equal(linkWhatsApp("+54 9 11 2345-6789"), "https://wa.me/5491123456789");
+  assert.equal(linkWhatsApp("5491123456789"), "https://wa.me/5491123456789");
+
+  assert.equal(formatarTelefone("+1 202 555 1234"), "+1 202 555 1234");
+  assert.equal(formatarTelefone("+1 (202) 555-1234"), "+1 202 555 1234");
+  assert.equal(linkWhatsApp("+1 202 555 1234"), "https://wa.me/12025551234");
+  assert.equal(formatarTelefone("12025551234"), "(12) 02555-1234");
+  assert.equal(linkWhatsApp("12025551234"), "https://wa.me/5512025551234");
+
+  assert.equal(formatarTelefone("+1"), "");
+  assert.equal(formatarTelefone("abc"), "");
+  assert.equal(formatarTelefone("+"), "");
+  assert.equal(linkWhatsApp(""), "");
+  assert.equal(linkWhatsApp("123"), "");
+  assert.equal(linkWhatsApp("+"), "");
+  const quinze = "123456789012345";
+  assert.equal(formatarTelefone("+" + quinze), "+123 456 789 012 345");
+  assert.equal(linkWhatsApp("+" + quinze), "https://wa.me/" + quinze);
+  assert.equal(formatarTelefone("55119999999999"), "");
+  assert.equal(linkWhatsApp("55119999999999"), "https://wa.me/55119999999999");
+});
+
+test("a lista de etiquetas explica telefone de outro país", async () => {
+  const fn = await readFile(
+    new URL("../supabase/functions/etiquetas-melhor-envio/index.ts", import.meta.url),
+    "utf8",
+  );
+  const shared = await readFile(
+    new URL("../supabase/functions/_shared/etiquetas.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(fn, /telefone_estrangeiro: MOTIVO_TELEFONE_ESTRANGEIRO/);
+  assert.match(shared, /A etiqueta precisa de um telefone brasileiro com DDD\./);
+  assert.match(shared, /export function telefoneMe/);
+});
+
 test("filtros, busca e toggle de teste", () => {
   const base = [
     pedidoFixture({
@@ -1441,6 +1485,37 @@ test("validar venda manual exige nome, pelo menos uma vela e total", () => {
   assert.match(gerarChaveVenda({ randomUUID: () => "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }), /bbbbbbbb/);
 });
 
+test("venda manual grava Brasil e outro país só com dígitos", () => {
+  const velas = [{ id: "acolher", nome: "Acolher", disponivel: 10 }];
+  const agora = new Date("2026-12-05T15:00:00-03:00");
+  const base = rascunhoVendaVazio(velas, agora, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  const checar = (telefone) => validarVendaManual({
+    ...base,
+    quantidades: { acolher: "1" },
+    nome: "Maria",
+    total: "60,00",
+    telefone,
+  }, velas, agora);
+
+  assert.equal(checar("(31) 99609-9111").corpo.p_cliente_telefone, "31996099111");
+  assert.equal(checar("5531996099111").corpo.p_cliente_telefone, "5531996099111");
+  assert.equal(checar("(31) 3333-4444").corpo.p_cliente_telefone, "3133334444");
+  assert.equal(checar("+55 (31) 3333-4444").corpo.p_cliente_telefone, "553133334444");
+  assert.equal(checar("+54 9 11 2345-6789").corpo.p_cliente_telefone, "5491123456789");
+  assert.equal(checar("5491123456789").corpo.p_cliente_telefone, "5491123456789");
+  assert.equal(checar("+1 202 555 1234").corpo.p_cliente_telefone, "12025551234");
+  assert.equal(checar("").corpo.p_cliente_telefone, null);
+  assert.equal(checar("abc").ok, true);
+  assert.equal(checar("abc").corpo.p_cliente_telefone, null);
+
+  const curto = checar("123");
+  assert.equal(curto.ok, false);
+  assert.match(curto.erros.telefone, /outro país/);
+  assert.equal(curto.erros.telefone, mensagemDeAcao({ erro: "telefone_invalido" }));
+  assert.equal(checar("+123456789012345").ok, false);
+  assert.equal(checar("12345678901234").ok, false);
+});
+
 test("pedido manual: selo, status sem reembolso e sem etiqueta", () => {
   const manual = pedidoFixture({ origem: "manual", frete: { id: "combinada", servico: "Entrega combinada" }, entrega_tipo: "retirada" });
   const site = pedidoFixture({ origem: "site" });
@@ -1525,6 +1600,9 @@ test("o painel tem o botão e o diálogo de venda manual", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const design = await readFile(new URL("../DESIGN.md", import.meta.url), "utf8");
   assert.match(app, /Registrar venda manual/);
+  assert.match(app, /Número de fora do Brasil vai com \+ e o código do país/);
+  assert.match(app, /placeholder: "\(31\) 99999-0000 ou \+54 9 11 2345-6789"/);
+  assert.match(app, /venda-ajuda-telefone/);
   assert.match(app, /data-venda-manual/);
   assert.match(app, /form-venda-manual/);
   assert.match(app, /seloManual|text: "Manual"/);
@@ -1532,6 +1610,7 @@ test("o painel tem o botão e o diálogo de venda manual", async () => {
   assert.match(app, /pedidoNotificaCliente/);
   assert.match(css, /\.dialogo-venda/);
   assert.match(css, /\.venda-vela/);
+  assert.match(telas, /formatarTelefone\(cliente\.telefone\)/);
   assert.match(telas, /pedidoManual\(pedido\)/);
   assert.match(telas, /text: "Manual"/);
   assert.match(readme, /admin_registrar_venda_manual/);

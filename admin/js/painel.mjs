@@ -476,9 +476,52 @@ export function validarCpf(valor) {
   return { ok: true, cpf: digitos };
 }
 
+const ERRO_TELEFONE = "Use o telefone com DDD, por exemplo (31) 99999-0000. Se for de outro país, comece com + e o código.";
+
+function digitosDe(telefone) {
+  return String(telefone ?? "").replace(/\D/g, "");
+}
+
+function marcadoComMais(telefone) {
+  return /^\s*\+/.test(String(telefone ?? ""));
+}
+
+/**
+ * Outro país: o texto começa com +, ou há mais de 11 dígitos e o código não é 55.
+ * 10 ou 11 dígitos sem + continuam sendo Brasil. Com 55 na frente, 12 ou 13 dígitos
+ * também. E.164 cabe em 15 dígitos; a venda manual ainda só grava até 13.
+ */
+function telefoneInternacional(telefone, digitos) {
+  if (digitos.length < 10 || digitos.length > 15) return false;
+  if (marcadoComMais(telefone)) {
+    if (digitos.startsWith("55") && digitos.length >= 12) return false;
+    return true;
+  }
+  return digitos.length > 11 && !digitos.startsWith("55");
+}
+
+function agruparInternacional(digitos) {
+  if (digitos.length === 11 && digitos.startsWith("1")) {
+    return "+1 " + digitos.slice(1, 4) + " " + digitos.slice(4, 7) + " " + digitos.slice(7);
+  }
+  const partes = [];
+  let i = 0;
+  while (i < digitos.length) {
+    const resta = digitos.length - i;
+    if (resta <= 4) {
+      partes.push(digitos.slice(i));
+      break;
+    }
+    partes.push(digitos.slice(i, i + 3));
+    i += 3;
+  }
+  return "+" + partes.join(" ");
+}
+
 export function formatarTelefone(telefone) {
-  const digitos = String(telefone || "").replace(/\D/g, "");
+  const digitos = digitosDe(telefone);
   if (!digitos) return "";
+  if (telefoneInternacional(telefone, digitos)) return agruparInternacional(digitos);
   let local = digitos;
   if (local.startsWith("55") && local.length >= 12) local = local.slice(2);
   if (local.length === 11) {
@@ -491,8 +534,9 @@ export function formatarTelefone(telefone) {
 }
 
 export function telefoneParaWa(telefone) {
-  const digitos = String(telefone || "").replace(/\D/g, "");
+  const digitos = digitosDe(telefone);
   if (!digitos) return "";
+  if (telefoneInternacional(telefone, digitos)) return digitos;
   if (digitos.startsWith("55") && digitos.length >= 12) return digitos;
   if (digitos.length >= 10 && digitos.length <= 11) return "55" + digitos;
   return "";
@@ -1242,7 +1286,7 @@ export function mensagemDeAcao(corpo, fallback) {
   if (erro === "chave_invalida") return "Não consegui identificar esta venda. Feche o formulário e abra de novo.";
   if (erro === "nome_invalido") return "Informe o nome do cliente.";
   if (erro === "email_invalido") return "Esse e-mail não parece válido.";
-  if (erro === "telefone_invalido") return "Use o telefone com DDD, por exemplo (31) 99999-0000.";
+  if (erro === "telefone_invalido") return ERRO_TELEFONE;
   if (erro === "notas_longas") return "As observações passaram de 1000 caracteres.";
   if (erro === "forma_invalida") return "Escolha a forma de pagamento.";
   if (erro === "entrega_invalida") return "Escolha o tipo de entrega.";
@@ -1653,9 +1697,11 @@ export function validarVendaManual(rascunho, velas, agora) {
   if (nome.length < 2) erros.nome = "Informe o nome do cliente.";
   else if (nome.length > 120) erros.nome = "O nome passou de 120 caracteres.";
 
-  const telefone = String(rascunho.telefone || "").replace(/\D/g, "");
+  const telefone = digitosDe(rascunho.telefone);
+  // A RPC em produção aceita 10 a 13 dígitos. Argentina (+54 9…) tem 13;
+  // EUA (+1) tem 11. 14 ou 15 (teto do E.164) ficam de fora até a função mudar.
   if (telefone && (telefone.length < 10 || telefone.length > 13)) {
-    erros.telefone = "Use o telefone com DDD, por exemplo (31) 99999-0000.";
+    erros.telefone = ERRO_TELEFONE;
   }
 
   const email = String(rascunho.email || "").trim().toLowerCase();

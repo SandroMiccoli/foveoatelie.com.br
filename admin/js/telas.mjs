@@ -1097,7 +1097,7 @@ function painelCliente(cliente) {
               href: wa,
               target: "_blank",
               rel: "noopener noreferrer",
-              text: cliente.telefone,
+              text: formatarTelefone(cliente.telefone) || cliente.telefone,
             })
             : el("span", { text: "—" }),
         ]),

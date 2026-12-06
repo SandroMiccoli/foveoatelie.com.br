@@ -1217,11 +1217,19 @@ function dialogoVendaManual() {
             type: "tel",
             inputmode: "tel",
             autocomplete: "tel",
-            maxlength: "20",
+            maxlength: "24",
+            placeholder: "(31) 99999-0000 ou +54 9 11 2345-6789",
             value: rascunho.telefone,
             "aria-invalid": vendaErros.telefone ? "true" : null,
-            "aria-describedby": vendaErros.telefone ? "venda-erro-telefone" : null,
+            "aria-describedby": vendaErros.telefone
+              ? "venda-erro-telefone venda-ajuda-telefone"
+              : "venda-ajuda-telefone",
             disabled: salvando ? "disabled" : null,
+          }),
+          el("p", {
+            id: "venda-ajuda-telefone",
+            class: "ajuda",
+            text: "Número de fora do Brasil vai com + e o código do país. Ex.: +54 9 11 2345-6789.",
           }),
           campoErro("venda-erro-telefone", vendaErros.telefone),
         ]),

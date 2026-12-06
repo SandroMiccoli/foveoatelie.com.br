@@ -114,6 +114,20 @@ export function telefoneMe(bruto: string): string | null {
   return d;
 }
 
+export const MOTIVO_TELEFONE_ESTRANGEIRO = "A etiqueta precisa de um telefone brasileiro com DDD.";
+
+/** Número de outro país. 10–11 dígitos sem + continuam no caminho brasileiro de telefoneMe. */
+export function telefoneForaDoBrasil(bruto: string): boolean {
+  const original = String(bruto ?? "");
+  const d = soDigitos(original);
+  if (d.length < 10 || d.length > 15) return false;
+  if (/^\s*\+/.test(original)) {
+    if (d.startsWith("55") && d.length >= 12) return false;
+    return true;
+  }
+  return d.length > 11 && !d.startsWith("55");
+}
+
 export function idServico(freteId: string): number | null {
   if (!/^\d{1,6}$/.test(freteId.trim())) return null;
   const n = Number(freteId.trim());
@@ -187,6 +201,7 @@ export function classificarPedido(pedido: PedidoEtiqueta): ClasseEtiqueta {
   const custo = pedido.frete_centavos;
   if (!servico || custo == null || custo < 1) return { tipo: "fora", motivo: "sem_frete" };
   if (soDigitos(pedido.cliente_cpf).length !== 11) return { tipo: "fora", motivo: "sem_cpf" };
+  if (telefoneForaDoBrasil(pedido.cliente_telefone)) return { tipo: "fora", motivo: "telefone_estrangeiro" };
   if (!telefoneMe(pedido.cliente_telefone)) return { tipo: "fora", motivo: "sem_telefone" };
   if (!pedido.cliente_nome.trim() || !pedido.cliente_email.includes("@")) {
     return { tipo: "fora", motivo: "sem_destino" };
@@ -388,6 +403,9 @@ export function motivoSemCarrinho(pedido: PedidoEtiqueta): { log: string; motivo
   const classe = classificarPedido(pedido);
   if (classe.tipo !== "comprar") {
     const chave = classe.tipo === "fora" ? classe.motivo : classe.tipo;
+    if (chave === "telefone_estrangeiro") {
+      return { log: "classificacao:telefone_estrangeiro", motivo: MOTIVO_TELEFONE_ESTRANGEIRO };
+    }
     return { log: "classificacao:" + chave, motivo: "O pedido não está apto para compra agora (" + chave + ")." };
   }
   if (!pedido.endereco) return { log: "sem endereco", motivo: "Falta o endereço de entrega." };
@@ -396,7 +414,12 @@ export function motivoSemCarrinho(pedido: PedidoEtiqueta): { log: string; motivo
   const declarado = pedido.subtotal_centavos ??
     pedido.itens.reduce((soma, item) => soma + (item.preco_unitario_centavos ?? 0) * item.qtd, 0);
   if (qtd < 1 || declarado < 0) return { log: "quantidade ou valor declarado invalido", motivo: "Quantidade ou valor dos itens inválido." };
-  if (!telefoneMe(pedido.cliente_telefone)) return { log: "sem telefone valido", motivo: "Falta um telefone válido." };
+  if (!telefoneMe(pedido.cliente_telefone)) {
+    if (telefoneForaDoBrasil(pedido.cliente_telefone)) {
+      return { log: "telefone estrangeiro", motivo: MOTIVO_TELEFONE_ESTRANGEIRO };
+    }
+    return { log: "sem telefone valido", motivo: "Falta um telefone válido." };
+  }
   if (!cepOk(pedido.endereco.cep)) return { log: "sem cep valido", motivo: "O CEP está inválido." };
   return { log: "motivo desconhecido", motivo: "Dados do pedido insuficientes." };
 }

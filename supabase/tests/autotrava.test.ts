@@ -76,4 +76,9 @@ test("motivoSemCarrinho informa o motivo especifico sem dados pessoais", () => {
   assert.equal(motivoSemCarrinho(limpo({ itens: [] })).log, "classificacao:sem_itens");
   const r = motivoSemCarrinho(limpo({ cliente_telefone: "1" }));
   assert.ok(!r.motivo.includes("Ana") && !r.log.includes("1999"));
+  const fora = motivoSemCarrinho(limpo({ cliente_telefone: "5491123456789" }));
+  assert.equal(fora.log, "classificacao:telefone_estrangeiro");
+  assert.match(fora.motivo, /telefone brasileiro/);
+  assert.equal(fora.motivo.includes("549"), false);
+  assert.equal(fora.log.includes("549"), false);
 });
