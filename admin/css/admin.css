@@ -2181,6 +2181,10 @@ td[data-campo="obs"] {
     text-align: right;
   }
 
+  .tabela-historico th.th-num {
+    text-align: right;
+  }
+
   .lista-clientes th.th-num,
   .lista-clientes td[data-campo="qtd"],
   .lista-clientes td[data-campo="total"],

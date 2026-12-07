@@ -609,8 +609,8 @@ function historicoTabela(movimentos, opcoes) {
     comVela ? el("th", { scope: "col", text: "Vela" }) : null,
     el("th", { scope: "col", text: "Tipo" }),
     el("th", { scope: "col", text: "Pedido" }),
-    el("th", { scope: "col", text: "Quantidade" }),
-    el("th", { scope: "col", text: "Saldo depois" }),
+    el("th", { scope: "col", class: "th-num", text: "Quantidade" }),
+    el("th", { scope: "col", class: "th-num", text: "Saldo depois" }),
     el("th", { scope: "col", text: obsTitulo }),
   ];
   return el("div", {}, [
