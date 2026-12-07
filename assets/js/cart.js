@@ -1,7 +1,7 @@
 // ── Sacola de compras ──────────────────────────────────────────────────
 // Quantidades no localStorage, combo via window.FoveoCatalog, estoque
 // ao vivo quando o catálogo responde. O frete é cotado em cotar-frete.
-// "Pagar com Mercado Pago" chama criar-pedido, que recota e reserva no
+// "Ir para o pagamento" chama criar-pedido, que recota e reserva no
 // servidor e devolve o checkout_url da Orders API. O preço nesta tela
 // é só o que a pessoa vê.
 //
@@ -1086,7 +1086,7 @@ window.FoveoCart = (function () {
     checkoutEmVoo = travado;
     if (dom.checkout) {
       dom.checkout.disabled = travado;
-      dom.checkout.textContent = travado ? "Abrindo o pagamento…" : "Pagar com Mercado Pago";
+      dom.checkout.textContent = travado ? "Abrindo o pagamento…" : "Ir para o pagamento";
     }
     if (dom.drawer) {
       if (travado) dom.drawer.setAttribute("aria-busy", "true");

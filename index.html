@@ -182,8 +182,8 @@ preload_image_wide_srcset:
         <dd id="cart-total">R$ 0</dd>
       </div>
     </dl>
-    <p class="cart-note">O pagamento abre no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
-    <button type="submit" class="cart-checkout" id="cart-checkout" form="cart-dados">Pagar com Mercado Pago</button>
+    <p class="cart-note">Na próxima tela, você paga com cartão de crédito, cartão de débito ou Pix. Não precisa ter conta no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
+    <button type="submit" class="cart-checkout" id="cart-checkout" form="cart-dados">Ir para o pagamento</button>
     <button type="button" class="cart-continue" id="cart-continue" data-cart-continue aria-label="Continuar comprando: fechar a sacola e voltar à página">Continuar comprando</button>
     <p class="cart-checkout-erro" id="cart-checkout-erro" role="alert" hidden></p>
   </div>
@@ -404,8 +404,8 @@ preload_image_wide_srcset:
           <div class="faq-panel">
             <p>
               {%- assign partes = item.resposta | split: "Mercado Pago" -%}
-              {%- if partes.size == 2 -%}
-              {{ partes[0] }}<a href="https://www.mercadopago.com.br" target="_blank" rel="noopener noreferrer">Mercado Pago</a>{{ partes[1] }}
+              {%- if partes.size > 1 -%}
+              {{ partes[0] }}<a href="https://www.mercadopago.com.br" target="_blank" rel="noopener noreferrer">Mercado Pago</a>{%- capture resto_mp -%}{%- for parte in partes offset:1 -%}{%- unless forloop.first -%}Mercado Pago{%- endunless -%}{{ parte }}{%- endfor -%}{%- endcapture -%}{{ resto_mp }}
               {%- else -%}
               {%- assign partes = item.resposta | split: "Falar com a Foveō" -%}
               {%- if partes.size == 2 -%}
