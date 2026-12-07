@@ -22,6 +22,10 @@ import {
   rotuloDisponivel,
   rotuloMovimento,
   rotuloReservado,
+  textoParaQuem,
+  FILTROS_MOVIMENTO,
+  MOTIVOS_SAIDA,
+  TETO_MOVIMENTOS,
   rotuloStatus,
   rotuloTipoAviso,
   pedidoManual,
@@ -546,24 +550,31 @@ function linhaHistorico(mov) {
   const texto = data ? data.texto.replace(/\/\d{4},/, "") : "—";
   const tempo = el("time", { text: texto });
   if (data) tempo.setAttribute("datetime", data.iso);
+  const nota = textoParaQuem(mov);
   return {
     data: tempo,
-    tipo: rotuloMovimento(mov.tipo),
+    tipo: rotuloMovimento(mov.tipo, mov.motivo),
+    vela: mov.produto_nome || mov.produto_id || "—",
     pedido: mov.pedido_codigo || "—",
     qtd: formatarQuantidadeMovimento(mov.quantidade),
     saldo: String(mov.saldo_disponivel),
-    obs: mov.observacao || "—",
+    obs: nota || "—",
   };
 }
 
-function historicoTabela(movimentos) {
+function historicoTabela(movimentos, opcoes) {
+  const comVela = Boolean(opcoes && opcoes.comVela);
+  const vazio = (opcoes && opcoes.vazio) || "Nenhum movimento ainda. Entrada, saída e ajuste aparecem aqui.";
+  const legenda = (opcoes && opcoes.legenda) || "Movimentos desta vela, do mais recente ao mais antigo.";
+  const obsTitulo = (opcoes && opcoes.obsTitulo) || "Observação";
   if (!movimentos.length) {
-    return el("p", { class: "vazio", text: "Nenhum movimento ainda. Entrada e ajuste aparecem aqui." });
+    return el("p", { class: "vazio", text: vazio });
   }
   const linhas = movimentos.map((mov) => {
     const item = linhaHistorico(mov);
     return el("tr", {}, [
       el("td", { "data-campo": "data" }, [item.data]),
+      comVela ? el("td", { "data-campo": "vela", text: item.vela }) : null,
       el("td", { "data-campo": "tipo", text: item.tipo }),
       el("td", { "data-campo": "pedido", text: item.pedido }),
       el("td", { "data-campo": "qtd", text: item.qtd }),
@@ -579,6 +590,8 @@ function historicoTabela(movimentos) {
         el("dl", {}, [
           el("dt", { text: "Data" }),
           el("dd", {}, [item.data.cloneNode(true)]),
+          comVela ? el("dt", { text: "Vela" }) : null,
+          comVela ? el("dd", { text: item.vela }) : null,
           el("dt", { text: "Pedido" }),
           el("dd", { text: item.pedido }),
           el("dt", { text: "Quantidade" }),
@@ -591,20 +604,20 @@ function historicoTabela(movimentos) {
       ]),
     ]);
   });
+  const cabecalho = [
+    el("th", { scope: "col", text: "Data" }),
+    comVela ? el("th", { scope: "col", text: "Vela" }) : null,
+    el("th", { scope: "col", text: "Tipo" }),
+    el("th", { scope: "col", text: "Pedido" }),
+    el("th", { scope: "col", text: "Quantidade" }),
+    el("th", { scope: "col", text: "Saldo depois" }),
+    el("th", { scope: "col", text: obsTitulo }),
+  ];
   return el("div", {}, [
     el("div", { class: "rolagem so-larga" }, [
-      el("table", { class: "tabela-historico" }, [
-        el("caption", { class: "sr-only", text: "Movimentos desta vela, do mais recente ao mais antigo." }),
-        el("thead", {}, [
-          el("tr", {}, [
-            el("th", { scope: "col", text: "Data" }),
-            el("th", { scope: "col", text: "Tipo" }),
-            el("th", { scope: "col", text: "Pedido" }),
-            el("th", { scope: "col", text: "Quantidade" }),
-            el("th", { scope: "col", text: "Saldo depois" }),
-            el("th", { scope: "col", text: "Observação" }),
-          ]),
-        ]),
+      el("table", { class: comVela ? "tabela-historico tabela-movimentos" : "tabela-historico" }, [
+        el("caption", { class: "sr-only", text: legenda }),
+        el("thead", {}, [el("tr", {}, cabecalho)]),
         el("tbody", {}, linhas),
       ]),
     ]),
@@ -651,6 +664,69 @@ function painelVela(estado) {
           type: "submit",
           disabled: travado,
           text: estado.salvando ? "Salvando…" : "Registrar entrada",
+        }),
+      ]),
+      el("form", { id: "form-saida", class: "form-estoque", "data-produto": vela.id }, [
+        el("h3", { text: "Registrar saída" }),
+        el("p", {
+          id: "saida-nota",
+          class: "form-nota",
+          text: "Vela que saiu sem venda. Não vira pedido e não entra no faturamento.",
+        }),
+        el("label", { for: "saida-quantidade", text: "Quantidade" }),
+        el("input", {
+          id: "saida-quantidade",
+          name: "quantidade",
+          type: "number",
+          min: "1",
+          max: "100000",
+          step: "1",
+          inputmode: "numeric",
+          required: "required",
+          value: estado.rascunhoSaidaQtd || "",
+          "aria-describedby": "saida-nota",
+        }),
+        el("label", { for: "saida-motivo", text: "Motivo" }),
+        el("select", {
+          id: "saida-motivo",
+          name: "motivo",
+          required: "required",
+        }, [
+          el("option", {
+            value: "",
+            text: "Escolha",
+            selected: estado.rascunhoSaidaMotivo ? null : "selected",
+          }),
+          ...MOTIVOS_SAIDA.map((item) => el("option", {
+            value: item.valor,
+            text: item.rotulo,
+            selected: estado.rascunhoSaidaMotivo === item.valor ? "selected" : null,
+          })),
+        ]),
+        el("label", { for: "saida-para", text: "Para quem" }),
+        el("input", {
+          id: "saida-para",
+          name: "destinatario",
+          type: "text",
+          maxlength: "80",
+          value: estado.rascunhoSaidaPara || "",
+          autocomplete: "off",
+          placeholder: "Opcional",
+        }),
+        el("label", { for: "saida-obs", text: "Observação" }),
+        el("input", {
+          id: "saida-obs",
+          name: "observacao",
+          type: "text",
+          maxlength: "400",
+          value: estado.rascunhoSaidaObs || "",
+          autocomplete: "off",
+        }),
+        el("button", {
+          class: "botao",
+          type: "submit",
+          disabled: travado,
+          text: estado.salvando ? "Salvando…" : "Registrar saída",
         }),
       ]),
       el("form", { id: "form-ajuste", class: "form-estoque", "data-produto": vela.id }, [
@@ -832,6 +908,77 @@ export function paginaEstoque(estado) {
       document.createTextNode("."),
     ]),
     el("div", { id: "regiao-estoque" }, [mioloEstoque(estado)]),
+  ]);
+}
+
+function filtrosMovimentos(estado) {
+  const velas = (estado.velas || []).slice().sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  return el("form", { class: "filtros", id: "filtros-movimentos" }, [
+    el("div", { class: "filtro" }, [
+      el("label", { for: "mov-tipo", text: "Tipo" }),
+      el("select", { id: "mov-tipo", name: "tipo" }, FILTROS_MOVIMENTO.map((item) => el("option", {
+        value: item.valor,
+        text: item.rotulo,
+        selected: (estado.filtroTipo || "") === item.valor ? "selected" : null,
+      }))),
+    ]),
+    el("div", { class: "filtro" }, [
+      el("label", { for: "mov-vela", text: "Vela" }),
+      el("select", { id: "mov-vela", name: "vela" }, [
+        el("option", { value: "", text: "Todas", selected: estado.filtroVela ? null : "selected" }),
+        ...velas.map((vela) => el("option", {
+          value: vela.id,
+          text: vela.nome,
+          selected: estado.filtroVela === vela.id ? "selected" : null,
+        })),
+      ]),
+    ]),
+  ]);
+}
+
+function listaMovimentos(estado) {
+  const linhas = estado.linhas || [];
+  const vazio = (estado.filtroTipo || estado.filtroVela)
+    ? "Nenhum movimento com esse filtro."
+    : "Nenhum movimento ainda.";
+  const tabela = historicoTabela(linhas, {
+    comVela: true,
+    vazio,
+    legenda: "Movimentos de todas as velas, do mais recente ao mais antigo.",
+    obsTitulo: "Para quem / observação",
+  });
+  const noTeto = estado.temMais && estado.limite >= TETO_MOVIMENTOS;
+  const mais = estado.temMais && !noTeto
+    ? el("button", {
+      type: "button",
+      class: "botao botao-secundario",
+      "data-movimentos-mais": "1",
+      text: "Ver mais antigos",
+    })
+    : null;
+  const teto = noTeto
+    ? el("p", { class: "grafico-nota", text: "Há movimentos mais antigos. Afine o filtro por vela ou tipo." })
+    : null;
+  return el("div", {}, [tabela, mais, teto]);
+}
+
+export function mioloMovimentos(estado) {
+  const corpo = estado.tipo === "carregando"
+    ? esqueleto("Carregando os movimentos.")
+    : estado.tipo === "erro"
+      ? avisoErro(estado.mensagem, "movimentos")
+      : listaMovimentos(estado);
+  return el("div", {}, [filtrosMovimentos(estado), corpo]);
+}
+
+export function paginaMovimentos(estado) {
+  return el("div", { class: "pagina pagina-movimentos" }, [
+    titulo("Movimentos"),
+    el("p", {
+      class: "lede",
+      text: "Vendas, saídas sem venda, produção, ajustes, devoluções e reservas. Saída não entra em pedido nem em faturamento.",
+    }),
+    el("div", { id: "regiao-movimentos" }, [mioloMovimentos(estado)]),
   ]);
 }
 

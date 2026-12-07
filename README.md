@@ -18,4 +18,6 @@ A etapa 4 acrescenta funções de etiqueta, webhook do Melhor Envio, e-mail e ra
 
 A migration `20261205120000_admin_venda_manual.sql` cria `pedidos.origem` e a RPC `admin_registrar_venda_manual`. Rodar no SQL editor **antes** de publicar o painel com o botão “Registrar venda manual”. A venda entra já paga, baixa o estoque uma vez (mesmo gatilho das baixas do site), conta no Início pelo `pago_em`, e não dispara Mercado Pago, etiqueta do Melhor Envio nem e-mail ao cliente. Cancelar usa o status `cancelado` que já devolve o estoque.
 
+A migration `20261207153000_admin_saida_estoque.sql` cria o tipo `saida` e a RPC `admin_registrar_saida`. Rodar no SQL editor **antes** de publicar o painel com “Registrar saída” e a página Movimentos. A saída baixa só o disponível (presente, amostra, perda ou uso do ateliê), não cria pedido e não entra no faturamento. O reservado não muda.
+
 A página pública de rastreio está em `rastreio/` e o script do pedido pago em `vitrine/assets/js/pedido.js`. Os dois são para copiar no branch `main`. Não misture `admin` em `main`: este branch não tem a vitrine.

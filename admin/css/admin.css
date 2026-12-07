@@ -279,7 +279,7 @@ h2 {
   bottom: 0;
   z-index: 6;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   min-height: var(--nav-h);
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--ink);
@@ -1993,6 +1993,45 @@ td[data-campo="total"] {
   hyphens: none;
 }
 
+.tabela-movimentos th {
+  white-space: normal;
+}
+
+.pagina-movimentos .rolagem {
+  overflow-x: auto;
+}
+
+.detalhe-estoque .tabela-historico th,
+.detalhe-estoque .tabela-historico td[data-campo="tipo"] {
+  white-space: normal;
+}
+
+.movimento dl {
+  grid-template-columns: 8.75rem minmax(0, 1fr);
+}
+
+.form-estoque .form-nota {
+  margin: -0.15rem 0 0.15rem;
+  color: var(--paper-dim);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.movimento h3 {
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.movimentos-mais,
+[data-movimentos-mais] {
+  margin-top: 1.25rem;
+}
+
 td[data-campo="disponivel"],
 td[data-campo="reservado"],
 td[data-campo="para-embalar"],
@@ -2120,6 +2159,7 @@ td[data-campo="obs"] {
 @media (min-width: 60rem) {
   .pagina-inicio,
   .pagina-estoque,
+  .pagina-movimentos,
   .pagina-clientes,
   .pagina-avisos,
   .pagina-respostas {
@@ -2136,6 +2176,7 @@ td[data-campo="obs"] {
   td[data-campo="reservado"],
   td[data-campo="para-embalar"],
   td[data-campo="qtd"],
+  td[data-campo="saldo"],
   td[data-campo="total"] {
     text-align: right;
   }
@@ -2205,6 +2246,8 @@ td[data-campo="obs"] {
     order: 3;
     position: static;
     flex: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    min-height: 0;
   }
 
   .pagina {

@@ -38,6 +38,16 @@
   status = 301
 
 [[redirects]]
+  from = "/movimentos"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/movimentos/"
+  to = "/movimentos"
+  status = 301
+
+[[redirects]]
   from = "/clientes"
   to = "/index.html"
   status = 200

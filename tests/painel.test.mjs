@@ -75,6 +75,12 @@ import {
   podeAvancarMes,
   resumoInicio,
   rotuloMovimento,
+  textoParaQuem,
+  validarSaida,
+  validarQuantidadeSaida,
+  registrarSaida,
+  consultaMovimentos,
+  mensagemDeMovimentos,
   semanaQueContem,
   serieVendas,
   validarAjuste,
@@ -814,6 +820,13 @@ test("estoque agrupa a coleção e marca menos de 3 como baixo", () => {
   assert.equal(grupos[0].itens[0].reservado, 1);
   assert.equal(rotuloMovimento("ajuste"), "Ajuste manual");
   assert.equal(rotuloMovimento("producao"), "Entrada de produção");
+  assert.equal(rotuloMovimento("saida"), "Saída");
+  assert.equal(rotuloMovimento("saida", "presente"), "Saída · Presente");
+  assert.equal(rotuloMovimento("saida", "amostra"), "Saída · Amostra ou divulgação");
+  assert.equal(rotuloMovimento("saida", "perda"), "Saída · Perda ou defeito");
+  assert.equal(rotuloMovimento("saida", "uso_proprio"), "Saída · Uso próprio");
+  assert.equal(rotuloMovimento("saida", "venda"), "Saída");
+  assert.equal(rotuloMovimento("venda"), "Venda");
   assert.equal(validarEntrada("10"), "");
   assert.match(validarEntrada("0"), /maior que zero/);
   assert.match(validarAjuste("-1"), /zero/);
@@ -907,6 +920,85 @@ test("clientes agrupam por CPF, senão por e-mail, e o total deixa teste e reemb
   assert.equal(filtrarClientes(clientes, "ninguém").length, 0);
 });
 
+test("saída sem venda chama admin_registrar_saida e não vira venda", async () => {
+  assert.equal(validarSaida("1", "presente", "Marina", ""), "");
+  assert.match(validarQuantidadeSaida(""), /saíram/);
+  assert.match(validarSaida("0", "presente", "", ""), /maior que zero/);
+  assert.match(validarSaida("2", "", "", ""), /motivo/);
+  assert.match(validarSaida("2", "brinde", "", ""), /motivo/);
+  assert.match(validarSaida("2", "presente", "x".repeat(81), ""), /80/);
+  assert.match(validarSaida("2", "perda", "", "y".repeat(401)), /400/);
+  const nota = textoParaQuem({
+    destinatario: "Marina",
+    observacao: "Aniversário",
+    cliente_cpf: "12345678909",
+    cliente_email: "marina@exemplo.com",
+  });
+  assert.equal(nota, "Para Marina · Aniversário");
+  assert.doesNotMatch(nota, /12345678909|marina@exemplo/);
+  assert.equal(textoParaQuem({ destinatario: "  ", observacao: "" }), "");
+
+  const mov = normalizarMovimento({
+    id: "9b1c2d3e-4f50-6789-abcd-ef0123456789",
+    produto_id: "acolher",
+    tipo: "saida",
+    motivo: "presente",
+    destinatario: "Marina",
+    quantidade: -1,
+    saldo_disponivel: 4,
+    saldo_reservado: 2,
+    observacao: "Aniversário",
+    pedido_id: null,
+    created_at: "2026-12-07T15:00:00.000Z",
+    produtos: { nome: "Acolher" },
+    pedidos: null,
+  });
+  assert.equal(mov.tipo, "saida");
+  assert.equal(mov.motivo, "presente");
+  assert.equal(mov.produto_nome, "Acolher");
+  assert.equal(mov.pedido_codigo, "");
+  assert.equal(rotuloMovimento(mov.tipo, mov.motivo), "Saída · Presente");
+
+  const urls = [];
+  const fetchSpy = async (url, init) => {
+    urls.push({ url: String(url), body: init && init.body });
+    return resposta(200, { ok: true, disponivel: 4, reservado: 2, quantidade: -1, motivo: "presente" });
+  };
+  const cfg = { url: "https://exemplo", anonKey: "chave" };
+  const saida = await registrarSaida(cfg, "tok", "acolher", 1, "presente", "Marina", "Aniversário", fetchSpy);
+  assert.equal(saida.ok, true);
+  assert.match(urls[0].url, /rpc\/admin_registrar_saida$/);
+  assert.match(urls[0].body, /"p_quantidade":1/);
+  assert.match(urls[0].body, /"p_motivo":"presente"/);
+  assert.match(urls[0].body, /"p_destinatario":"Marina"/);
+  assert.doesNotMatch(urls[0].url, /pedidos|admin_registrar_venda_manual|admin_ajuste_estoque/);
+
+  const geral = decodeURIComponent(consultaMovimentos({ tipo: "saida", produtoId: "acolher", limite: 40 }));
+  assert.match(geral, /tipo=eq\.saida/);
+  assert.match(geral, /produto_id=eq\.acolher/);
+  assert.match(geral, /limit=41/);
+  assert.match(geral, /produtos\(nome\)/);
+  assert.match(geral, /pedidos\(codigo\)/);
+  assert.doesNotMatch(geral, /cpf|cliente_nome|cliente_email|telefone|whatsapp/);
+  assert.match(decodeURIComponent(consultaMovimentos({ tipo: "reserva" })), /tipo=in\.\(reserva,liberacao\)/);
+  assert.doesNotMatch(consultaMovimentos({ tipo: "venda);drop", produtoId: "acolher,or.eq.x" }), /drop|or\.eq/);
+  assert.match(consultaMovimentos({ tipo: "" }), /order=created_at\.desc/);
+  assert.doesNotMatch(consultaMovimentos({ tipo: "" }), /tipo=/);
+  assert.match(
+    mensagemDeMovimentos(400, { code: "42703" }),
+    /migration de saídas/,
+  );
+  assert.equal(ROTAS["/movimentos"], "movimentos");
+  const css = await readFile(new URL("../admin/css/admin.css", import.meta.url), "utf8");
+  const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
+  const painel = await readFile(new URL("../admin/js/painel.mjs", import.meta.url), "utf8");
+  assert.match(telas, /Registrar saída/);
+  assert.match(painel, /Saídas e presentes/);
+  assert.match(telas, /Para quem \/ observação/);
+  assert.match(css, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.doesNotMatch(telas, /Foveo(?!ō)/);
+});
+
 test("entrada e ajuste chamam as funções admin, sem update direto", async () => {
   const urls = [];
   const fetchSpy = async (url, init) => {
@@ -952,6 +1044,7 @@ test("as telas novas cabem no computador sem cortar coluna", async () => {
   const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
   assert.match(telas, /Aguardando envio/);
   assert.match(telas, /Entrada de produção/);
+  assert.match(telas, /Registrar saída/);
   assert.match(telas, /Ajuste rápido/);
   assert.match(telas, /Saldo depois/);
   assert.match(telas, /Última compra/);
@@ -1102,7 +1195,7 @@ test("a etapa 5 guarda o token e os avisos fora do anon", async () => {
   assert.match(telas, /Resolver/);
   assert.match(telas, /Nenhum aviso por aqui/);
   assert.doesNotMatch(telas, /Foveo(?!ō)/);
-  assert.match(css, /grid-template-columns:\s*repeat\(7,/);
+  assert.match(css, /grid-template-columns:\s*repeat\(8,/);
   assert.equal(rotuloTipoAviso("estoque_baixo"), "Estoque baixo");
   assert.equal(rotuloTipoAviso("saldo_baixo"), "Saldo do frete");
   const aviso = normalizarAviso({
@@ -1257,7 +1350,7 @@ test("o resumo do feedback conta nota, vela e período", async () => {
   const cssRespostas = await readFile(new URL("../admin/css/admin.css", import.meta.url), "utf8");
   assert.match(cssRespostas, /\.nav-icone\s*\{[^}]*display:\s*block/);
   assert.match(cssRespostas, /\.resposta-dl a/);
-  assert.match(cssRespostas, /grid-template-columns:\s*repeat\(7,/);
+  assert.match(cssRespostas, /grid-template-columns:\s*repeat\(8,/);
 });
 
 test("expirado e recusado no painel também devolvem estoque uma vez", async () => {

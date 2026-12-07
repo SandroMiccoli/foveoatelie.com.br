@@ -54,6 +54,12 @@ import {
   reembolsarPedido,
   METRICA_REAIS,
   ajusteEstoque,
+  registrarSaida,
+  LIMITE_MOVIMENTOS,
+  TETO_MOVIMENTOS,
+  listarMovimentosGerais,
+  mensagemDeMovimentos,
+  validarSaida,
   agruparClientes,
   agruparEstoque,
   deslocarMes,
@@ -120,7 +126,7 @@ import {
   totalVelasRascunho,
   validarVendaManual,
 } from "./painel.mjs";
-import { mioloAvisos, mioloClientes, mioloEmbalar, mioloEstoque, mioloInicio, mioloRespostas, paginaAvisos, paginaClientes, paginaEmbalar, paginaEstoque, paginaInicio, paginaRespostas } from "./telas.mjs";
+import { mioloAvisos, mioloClientes, mioloEmbalar, mioloEstoque, mioloInicio, mioloMovimentos, mioloRespostas, paginaAvisos, paginaClientes, paginaEmbalar, paginaEstoque, paginaInicio, paginaMovimentos, paginaRespostas } from "./telas.mjs";
 
 const config = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
 const app = document.querySelector("#app");
@@ -152,6 +158,7 @@ const RAIL_HOVER_MS = 300;
 
 let cargaInicio = 0;
 let cargaEstoque = 0;
+let cargaMovimentos = 0;
 let cargaClientes = 0;
 let cargaAvisos = 0;
 let cargaEmbalar = 0;
@@ -201,6 +208,18 @@ let rascunhoQuantidade = "";
 let rascunhoObs = "";
 let rascunhoAjuste = null;
 let rascunhoMotivo = "";
+let rascunhoSaidaQtd = "";
+let rascunhoSaidaMotivo = "";
+let rascunhoSaidaPara = "";
+let rascunhoSaidaObs = "";
+let movimentosTipo = "carregando";
+let movimentosMensagem = "";
+let movimentosLinhas = [];
+let movimentosVelas = [];
+let movimentosFiltroTipo = "";
+let movimentosFiltroVela = "";
+let movimentosLimite = LIMITE_MOVIMENTOS;
+let movimentosTemMais = false;
 let clienteAbertoChave = "";
 let buscaCliente = "";
 let graficoMetrica = METRICA_REAIS;
@@ -340,6 +359,7 @@ const ICONES = {
   embalar: ["M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z", "M4 8.5 12 13l8-4.5", "M12 13v7", "M8 6.3l8 4.5"],
   pedidos: ["M7 4h10a1 1 0 0 1 1 1v15l-3.5-2-3.5 2-3.5-2L4 20V5a1 1 0 0 1 1-1z", "M8 9h8", "M8 13h6"],
   estoque: ["M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5z", "M12 12v8", "M3.5 8.5 12 12l8.5-3.5"],
+  movimentos: ["M4 7h10", "M4 12h10", "M4 17h6", "M15 15.5h5", "M17.5 13 20 15.5 17.5 18"],
   clientes: ["M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M5 20a7 7 0 0 1 14 0"],
   avisos: ["M6 9a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9", "M10 21a2 2 0 0 0 4 0"],
   respostas: ["M6 4h12a1 1 0 0 1 1 1v9H8l-3 3V5a1 1 0 0 1 1-1z", "M9 8h6", "M9 11h4"],
@@ -448,6 +468,7 @@ function casca() {
     ["/pedidos", "Pedidos", "pedidos"],
     ["/embalar", "Embalar", "embalar"],
     ["/estoque", "Estoque", "estoque"],
+    ["/movimentos", "Movimentos", "movimentos"],
     ["/clientes", "Clientes", "clientes"],
     ["/avisos", "Avisos", "avisos"],
     ["/respostas", "Respostas", "respostas"],
@@ -524,6 +545,10 @@ function limparSobrepostos() {
   rascunhoObs = "";
   rascunhoAjuste = null;
   rascunhoMotivo = "";
+  rascunhoSaidaQtd = "";
+  rascunhoSaidaMotivo = "";
+  rascunhoSaidaPara = "";
+  rascunhoSaidaObs = "";
   document.body.classList.remove("detalhe-aberto");
 }
 
@@ -1558,6 +1583,7 @@ function pintarRegiao() {
   if (caminho === "/pedidos") renderPedidos();
   else if (caminho === "/") pintarRegiaoInicio();
   else if (caminho === "/estoque") pintarRegiaoEstoque();
+  else if (caminho === "/movimentos") pintarRegiaoMovimentos();
   else if (caminho === "/embalar") pintarRegiaoEmbalar();
   else if (caminho === "/clientes") pintarRegiaoClientes();
   else if (caminho === "/avisos") pintarRegiaoAvisos();
@@ -1710,6 +1736,10 @@ function estadoEstoque() {
     rascunhoObs,
     rascunhoAjuste,
     rascunhoMotivo,
+    rascunhoSaidaQtd,
+    rascunhoSaidaMotivo,
+    rascunhoSaidaPara,
+    rascunhoSaidaObs,
   };
 }
 
@@ -2180,6 +2210,10 @@ function fecharVela() {
   rascunhoObs = "";
   rascunhoAjuste = null;
   rascunhoMotivo = "";
+  rascunhoSaidaQtd = "";
+  rascunhoSaidaMotivo = "";
+  rascunhoSaidaPara = "";
+  rascunhoSaidaObs = "";
   sincronizarSobreposto();
   pintarRegiaoEstoque();
 }
@@ -2198,6 +2232,10 @@ async function abrirVela(id) {
   rascunhoObs = "";
   rascunhoAjuste = null;
   rascunhoMotivo = "";
+  rascunhoSaidaQtd = "";
+  rascunhoSaidaMotivo = "";
+  rascunhoSaidaPara = "";
+  rascunhoSaidaObs = "";
   historicoEstoqueCarregando = true;
   sincronizarSobreposto();
   pintarRegiaoEstoque();
@@ -2337,6 +2375,134 @@ async function enviarAjuste(form) {
   }
 }
 
+async function registrarSaidaForm(form) {
+  if (estoqueSalvando) return;
+  const produtoId = form.getAttribute("data-produto");
+  const quantidade = form.quantidade.value;
+  const motivo = form.motivo.value;
+  const destinatario = form.destinatario.value;
+  const observacao = form.observacao.value;
+  rascunhoSaidaQtd = quantidade;
+  rascunhoSaidaMotivo = motivo;
+  rascunhoSaidaPara = destinatario;
+  rascunhoSaidaObs = observacao;
+  const erro = validarSaida(quantidade, motivo, destinatario, observacao);
+  if (erro) {
+    avisoEstoque = erro;
+    notaEstoque = "";
+    pintarRegiaoEstoque();
+    return;
+  }
+  estoqueSalvando = true;
+  avisoEstoque = "";
+  notaEstoque = "";
+  pintarRegiaoEstoque();
+  const resultado = await registrarSaida(
+    config,
+    sessao.access_token,
+    produtoId,
+    Number(quantidade),
+    motivo,
+    destinatario.trim(),
+    observacao.trim(),
+    fetch,
+  );
+  estoqueSalvando = false;
+  if (!resultado.ok) {
+    avisoEstoque = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeAcao(resultado.body, "Não foi possível registrar a saída.");
+    pintarRegiaoEstoque();
+    return;
+  }
+  rascunhoSaidaQtd = "";
+  rascunhoSaidaMotivo = "";
+  rascunhoSaidaPara = "";
+  rascunhoSaidaObs = "";
+  notaEstoque = "Saída registrada.";
+  dispararAvisos(config, sessao.access_token, fetch);
+  await carregarEstoque();
+  if (velaAbertaId === produtoId) {
+    historicoEstoqueCarregando = true;
+    pintarRegiaoEstoque();
+    const movs = await listarMovimentos(config, sessao.access_token, produtoId, fetch);
+    historicoEstoqueCarregando = false;
+    if (movs.ok) movimentosAbertos = movs.linhas;
+    pintarRegiaoEstoque();
+  }
+}
+
+function estadoMovimentos() {
+  return {
+    tipo: movimentosTipo,
+    mensagem: movimentosMensagem,
+    linhas: movimentosLinhas,
+    velas: movimentosVelas,
+    filtroTipo: movimentosFiltroTipo,
+    filtroVela: movimentosFiltroVela,
+    limite: movimentosLimite,
+    temMais: movimentosTemMais,
+  };
+}
+
+function pintarRegiaoMovimentos() {
+  const regiao = document.getElementById("regiao-movimentos");
+  if (!regiao) return;
+  const ativo = document.activeElement;
+  const idAtivo = ativo && ativo.id ? ativo.id : "";
+  regiao.replaceChildren(mioloMovimentos(estadoMovimentos()));
+  if (idAtivo) {
+    const novo = document.getElementById(idAtivo);
+    if (novo) novo.focus();
+  }
+}
+
+async function carregarMovimentos() {
+  const id = ++cargaMovimentos;
+  movimentosTipo = "carregando";
+  movimentosMensagem = "";
+  pintarRegiaoMovimentos();
+  const filtro = {
+    tipo: movimentosFiltroTipo,
+    produtoId: movimentosFiltroVela,
+    limite: movimentosLimite,
+  };
+  let produtos = await listarProdutos(config, sessao.access_token, fetch);
+  let movs = await listarMovimentosGerais(config, sessao.access_token, filtro, fetch);
+  if (id !== cargaMovimentos || caminhoAgora() !== "/movimentos") return;
+  const algum401 = [produtos, movs].find((item) => item.status === 401 && !(item.body && item.body.code === "42501"));
+  if (algum401) {
+    const seguiu = await renovarSePreciso(algum401);
+    if (seguiu === "saiu" || id !== cargaMovimentos || caminhoAgora() !== "/movimentos") return;
+    if (seguiu === "renovou") {
+      produtos = await listarProdutos(config, sessao.access_token, fetch);
+      movs = await listarMovimentosGerais(config, sessao.access_token, filtro, fetch);
+      if (id !== cargaMovimentos || caminhoAgora() !== "/movimentos") return;
+    }
+  }
+  if (produtos.ok) {
+    movimentosVelas = produtos.linhas
+      .filter((item) => item && item.id)
+      .map((item) => ({ id: item.id, nome: item.nome || item.id }));
+  }
+  if (!movs.ok) {
+    movimentosTipo = "erro";
+    movimentosMensagem = movs.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeMovimentos(movs.status, movs.body);
+    movimentosLinhas = [];
+    movimentosTemMais = false;
+    pintarRegiaoMovimentos();
+    const alerta = document.querySelector("#regiao-movimentos [role=alert]");
+    if (alerta) alerta.focus();
+    return;
+  }
+  movimentosLinhas = movs.linhas;
+  movimentosTemMais = movs.temMais;
+  movimentosTipo = "pronto";
+  pintarRegiaoMovimentos();
+}
+
 function aplicarPeriodo(form) {
   const dados = new FormData(form);
   const de = String(dados.get("de") || "");
@@ -2439,6 +2605,18 @@ function pintar() {
       estoqueTipo = "carregando";
       pintarConteudo(paginaEstoque(estadoEstoque()), true);
       carregarEstoque();
+    }
+    return;
+  }
+
+  if (caminho === "/movimentos") {
+    const regiao = document.getElementById("regiao-movimentos");
+    if (!regiao || mudou) {
+      limparSobrepostos();
+      movimentosTipo = "carregando";
+      movimentosMensagem = "";
+      pintarConteudo(paginaMovimentos(estadoMovimentos()), true);
+      carregarMovimentos();
     }
     return;
   }
@@ -3098,6 +3276,14 @@ app.addEventListener("click", (event) => {
     alternarAviso(id, resolvido);
     return;
   }
+  const maisMovimentos = event.target.closest("[data-movimentos-mais]");
+  if (maisMovimentos) {
+    event.preventDefault();
+    if (movimentosLimite >= TETO_MOVIMENTOS) return;
+    movimentosLimite = Math.min(TETO_MOVIMENTOS, movimentosLimite + LIMITE_MOVIMENTOS);
+    carregarMovimentos();
+    return;
+  }
   const recarregar = event.target.closest("[data-recarregar]");
   if (recarregar) {
     const qual = recarregar.getAttribute("data-recarregar");
@@ -3111,6 +3297,10 @@ app.addEventListener("click", (event) => {
       estoqueTipo = "carregando";
       pintarRegiaoEstoque();
       carregarEstoque();
+      return;
+    }
+    if (qual === "movimentos") {
+      carregarMovimentos();
       return;
     }
     if (qual === "embalar") {
@@ -3509,6 +3699,16 @@ app.addEventListener("change", (event) => {
   }
   const form = event.target.closest("#filtros-pedidos");
   if (form) lerFiltrosDoForm(form);
+  const formMov = event.target.closest("#filtros-movimentos");
+  if (formMov && (event.target.id === "mov-tipo" || event.target.id === "mov-vela")) {
+    const tipo = formMov.tipo.value;
+    const vela = formMov.vela.value;
+    if (tipo === movimentosFiltroTipo && vela === movimentosFiltroVela) return;
+    movimentosFiltroTipo = tipo;
+    movimentosFiltroVela = vela;
+    movimentosLimite = LIMITE_MOVIMENTOS;
+    carregarMovimentos();
+  }
 });
 
 app.addEventListener("input", (event) => {
@@ -3534,6 +3734,22 @@ app.addEventListener("input", (event) => {
   }
   if (event.target && event.target.id === "ajuste-motivo") {
     rascunhoMotivo = event.target.value;
+    return;
+  }
+  if (event.target && event.target.id === "saida-quantidade") {
+    rascunhoSaidaQtd = event.target.value;
+    return;
+  }
+  if (event.target && event.target.id === "saida-motivo") {
+    rascunhoSaidaMotivo = event.target.value;
+    return;
+  }
+  if (event.target && event.target.id === "saida-para") {
+    rascunhoSaidaPara = event.target.value;
+    return;
+  }
+  if (event.target && event.target.id === "saida-obs") {
+    rascunhoSaidaObs = event.target.value;
     return;
   }
   if (event.target && event.target.id === "busca-clientes-campo") {
@@ -3691,6 +3907,15 @@ app.addEventListener("submit", (event) => {
   if (form.id === "form-ajuste") {
     event.preventDefault();
     enviarAjuste(form);
+    return;
+  }
+  if (form.id === "form-saida") {
+    event.preventDefault();
+    registrarSaidaForm(form);
+    return;
+  }
+  if (form.id === "filtros-movimentos") {
+    event.preventDefault();
     return;
   }
   if (form.id === "busca-clientes") {

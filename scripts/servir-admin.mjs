@@ -19,7 +19,7 @@ const tipos = {
   ".webmanifest": "application/manifest+json",
   ".txt": "text/plain; charset=utf-8",
 };
-const rotas = new Set(["/", "/entrar", "/pedidos", "/embalar", "/estoque", "/clientes", "/avisos", "/respostas"]);
+const rotas = new Set(["/", "/entrar", "/pedidos", "/embalar", "/estoque", "/movimentos", "/clientes", "/avisos", "/respostas"]);
 
 function arquivoDe(pathname) {
   let caminho = decodeURIComponent(pathname);

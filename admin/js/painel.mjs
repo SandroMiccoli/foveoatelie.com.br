@@ -14,6 +14,7 @@ export const ROTAS = {
   "/pedidos": "pedidos",
   "/embalar": "embalar",
   "/estoque": "estoque",
+  "/movimentos": "movimentos",
   "/clientes": "clientes",
   "/avisos": "avisos",
   "/respostas": "respostas",
@@ -146,6 +147,7 @@ export function tituloDaRota(caminho) {
     "/pedidos": "Pedidos",
     "/embalar": "Para embalar",
     "/estoque": "Estoque",
+    "/movimentos": "Movimentos",
     "/clientes": "Clientes",
     "/avisos": "Avisos",
     "/respostas": "Respostas",
@@ -1118,11 +1120,50 @@ const TIPOS_MOVIMENTO = {
   devolucao: "Devolução",
   reserva: "Reserva",
   liberacao: "Liberação",
+  saida: "Saída",
 };
 
-export function rotuloMovimento(tipo) {
+export const MOTIVOS_SAIDA = [
+  { valor: "presente", rotulo: "Presente" },
+  { valor: "amostra", rotulo: "Amostra ou divulgação" },
+  { valor: "perda", rotulo: "Perda ou defeito" },
+  { valor: "uso_proprio", rotulo: "Uso próprio" },
+];
+
+const ROTULO_MOTIVO_SAIDA = Object.fromEntries(MOTIVOS_SAIDA.map((item) => [item.valor, item.rotulo]));
+
+export const FILTROS_MOVIMENTO = [
+  { valor: "", rotulo: "Todos" },
+  { valor: "venda", rotulo: "Vendas" },
+  { valor: "saida", rotulo: "Saídas e presentes" },
+  { valor: "producao", rotulo: "Produção" },
+  { valor: "ajuste", rotulo: "Ajustes" },
+  { valor: "devolucao", rotulo: "Devoluções" },
+  { valor: "reserva", rotulo: "Reservas e liberações" },
+];
+
+const TIPOS_FILTRO_MOVIMENTO = new Set(FILTROS_MOVIMENTO.map((item) => item.valor).filter(Boolean));
+
+export const LIMITE_MOVIMENTOS = 40;
+export const TETO_MOVIMENTOS = 200;
+
+export function rotuloMovimento(tipo, motivo) {
   if (typeof tipo !== "string") return "—";
-  return TIPOS_MOVIMENTO[tipo.trim().toLowerCase()] || "—";
+  const chave = tipo.trim().toLowerCase();
+  const base = TIPOS_MOVIMENTO[chave];
+  if (!base) return "—";
+  if (chave !== "saida") return base;
+  const extra = typeof motivo === "string" ? ROTULO_MOTIVO_SAIDA[motivo.trim().toLowerCase()] : "";
+  return extra ? base + " · " + extra : base;
+}
+
+export function textoParaQuem(mov) {
+  if (!mov || typeof mov !== "object") return "";
+  const para = typeof mov.destinatario === "string" ? mov.destinatario.trim() : "";
+  const obs = typeof mov.observacao === "string" ? mov.observacao.trim() : "";
+  if (para && obs) return "Para " + para + " · " + obs;
+  if (para) return "Para " + para;
+  return obs;
 }
 
 export function normalizarMovimento(row) {
@@ -1138,10 +1179,18 @@ export function normalizarMovimento(row) {
     saldo_disponivel: saldo,
     saldo_reservado: centavosOuNulo(row.saldo_reservado),
     observacao: textoOuVazio(row.observacao),
+    motivo: textoOuVazio(row.motivo).toLowerCase(),
+    destinatario: textoOuVazio(row.destinatario),
+    produto_nome: nomeDoMovimento(row),
     pedido_id: textoOuVazio(row.pedido_id),
     pedido_codigo: codigoDoMovimento(row),
     created_at: typeof row.created_at === "string" ? row.created_at : "",
   };
+}
+
+function nomeDoMovimento(row) {
+  const produto = Array.isArray(row.produtos) ? row.produtos[0] : row.produtos;
+  return produto && typeof produto.nome === "string" ? produto.nome.trim() : "";
 }
 
 function codigoDoMovimento(row) {
@@ -1183,6 +1232,33 @@ export function validarMotivo(valor) {
   if (valor == null) return "";
   if (String(valor).trim().length > 400) return "O motivo passou de 400 caracteres.";
   return "";
+}
+
+export function validarQuantidadeSaida(valor) {
+  if (valor == null || String(valor).trim() === "") return "Informe quantas velas saíram.";
+  if (!/^\d+$/.test(String(valor).trim())) return "Informe uma quantidade inteira maior que zero.";
+  const n = Number(valor);
+  if (n < 1 || n > 100000) return "Informe uma quantidade inteira maior que zero.";
+  return "";
+}
+
+export function validarMotivoSaida(valor) {
+  const chave = String(valor || "").trim().toLowerCase();
+  if (!ROTULO_MOTIVO_SAIDA[chave]) return "Escolha o motivo da saída.";
+  return "";
+}
+
+export function validarDestinatario(valor) {
+  if (valor == null || String(valor).trim() === "") return "";
+  if (String(valor).trim().length > 80) return "O nome passou de 80 caracteres.";
+  return "";
+}
+
+export function validarSaida(quantidade, motivo, destinatario, observacao) {
+  return validarQuantidadeSaida(quantidade)
+    || validarMotivoSaida(motivo)
+    || validarDestinatario(destinatario)
+    || validarMotivo(observacao);
 }
 
 function chaveCliente(pedido) {
@@ -1337,6 +1413,8 @@ export function mensagemDeAcao(corpo, fallback) {
   if (erro === "produto_invalido") return "Essa vela não serve para o ajuste.";
   if (erro === "quantidade_invalida") return "Informe uma quantidade inteira maior que zero.";
   if (erro === "ficaria_negativo") return "O disponível não pode ficar negativo.";
+  if (erro === "motivo_invalido") return "Escolha o motivo da saída.";
+  if (erro === "destinatario_longo") return "O nome passou de 80 caracteres.";
   if (erro === "motivo_longo") return "O motivo passou de 400 caracteres.";
   if (erro === "cpf_invalido") return "Esse CPF não é válido. Confira os números.";
   if (erro === "nao_teste") return "Pedido real não pode ser apagado.";
@@ -1872,9 +1950,32 @@ export async function listarLinhasEstoque(config, accessToken, fetchImpl, signal
   );
 }
 
+const CAMPOS_MOVIMENTO = "id,produto_id,tipo,motivo,destinatario,quantidade,saldo_disponivel,saldo_reservado,observacao,pedido_id,created_at,pedidos(codigo)";
+
+export function limiteMovimentos(filtro) {
+  let limite = Number(filtro && filtro.limite);
+  if (!Number.isFinite(limite) || limite < 1) limite = LIMITE_MOVIMENTOS;
+  return Math.min(Math.floor(limite), TETO_MOVIMENTOS);
+}
+
+export function consultaMovimentos(filtro) {
+  const bruto = filtro || {};
+  const tipo = TIPOS_FILTRO_MOVIMENTO.has(bruto.tipo) ? bruto.tipo : "";
+  const produto = typeof bruto.produtoId === "string" ? bruto.produtoId.trim() : "";
+  const limite = limiteMovimentos(bruto);
+  const params = new URLSearchParams();
+  params.set("select", CAMPOS_MOVIMENTO + ",produtos(nome)");
+  params.set("order", "created_at.desc");
+  params.set("limit", String(limite + 1));
+  if (tipo === "reserva") params.set("tipo", "in.(reserva,liberacao)");
+  else if (tipo) params.set("tipo", "eq." + tipo);
+  if (produto && /^[a-z0-9_-]{1,64}$/i.test(produto)) params.set("produto_id", "eq." + produto);
+  return "/rest/v1/estoque_movimentos?" + params.toString();
+}
+
 export async function listarMovimentos(config, accessToken, produtoId, fetchImpl, signal) {
   const query = new URLSearchParams({
-    select: "id,produto_id,tipo,quantidade,saldo_disponivel,saldo_reservado,observacao,pedido_id,created_at,pedidos(codigo)",
+    select: CAMPOS_MOVIMENTO,
     produto_id: "eq." + produtoId,
     order: "created_at.desc",
   });
@@ -1889,6 +1990,29 @@ export async function listarMovimentos(config, accessToken, produtoId, fetchImpl
   return { ok: true, linhas: resposta.linhas.map(normalizarMovimento).filter(Boolean) };
 }
 
+export async function listarMovimentosGerais(config, accessToken, filtro, fetchImpl, signal) {
+  const limite = limiteMovimentos(filtro);
+  const resposta = await lerTabela(
+    config,
+    accessToken,
+    consultaMovimentos(filtro),
+    fetchImpl,
+    signal,
+  );
+  if (!resposta.ok) return resposta;
+  const linhas = resposta.linhas.map(normalizarMovimento).filter(Boolean);
+  const temMais = linhas.length > limite;
+  return { ok: true, linhas: temMais ? linhas.slice(0, limite) : linhas, temMais };
+}
+
+export function mensagemDeMovimentos(status, body) {
+  const codigo = body && body.code;
+  if (codigo === "42703" || codigo === "PGRST204") {
+    return "A migration de saídas ainda não foi aplicada. A lista espera as colunas novas.";
+  }
+  return mensagemDeLeitura(status, body, "dos movimentos");
+}
+
 export async function entradaProducao(config, accessToken, produtoId, quantidade, observacao, fetchImpl) {
   return chamarRpc(config, accessToken, "admin_entrada_producao", {
     p_produto_id: produtoId,
@@ -1901,6 +2025,16 @@ export async function ajusteEstoque(config, accessToken, produtoId, disponivel, 
   return chamarRpc(config, accessToken, "admin_ajuste_estoque", {
     p_produto_id: produtoId,
     p_disponivel: disponivel,
+    p_observacao: observacao || "",
+  }, fetchImpl);
+}
+
+export async function registrarSaida(config, accessToken, produtoId, quantidade, motivo, destinatario, observacao, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_registrar_saida", {
+    p_produto_id: produtoId,
+    p_quantidade: quantidade,
+    p_motivo: motivo,
+    p_destinatario: destinatario || "",
     p_observacao: observacao || "",
   }, fetchImpl);
 }
