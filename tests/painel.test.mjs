@@ -791,10 +791,66 @@ test("gráfico do mês soma reais, pedidos e velas, e o acumulado ignora teste",
   assert.equal(reais.pontos[0].dia, "2026-11-01");
 
   const contagem = serieVendas(pedidos, mes.de, mes.ate, METRICA_PEDIDOS);
-  assert.equal(contagem.pontos.find((ponto) => ponto.dia === "2026-11-18").valor, 2);
+  const diaPedidos = contagem.pontos.find((ponto) => ponto.dia === "2026-11-18");
+  assert.equal(diaPedidos.valor, 2);
+  assert.equal(diaPedidos.acumulado, 2);
+  assert.equal(contagem.pontos.at(-1).acumulado, 2);
+  assert.equal(contagem.totalReais, 8900 + 17800);
+
   const velas = serieVendas(pedidos, mes.de, mes.ate, METRICA_VELAS);
-  assert.equal(velas.pontos.find((ponto) => ponto.dia === "2026-11-18").valor, 4);
+  const diaVelas = velas.pontos.find((ponto) => ponto.dia === "2026-11-18");
+  assert.equal(diaVelas.valor, 4);
+  assert.equal(diaVelas.acumulado, 4);
+  assert.equal(velas.pontos.at(-1).acumulado, 4);
+  assert.equal(velas.totalReais, 8900 + 17800);
   assert.equal(reais.metrica, METRICA_REAIS);
+  assert.equal(contagem.metrica, METRICA_PEDIDOS);
+  assert.equal(velas.metrica, METRICA_VELAS);
+});
+
+test("o acumulado do gráfico acompanha a métrica escolhida", async () => {
+  const pedidos = [
+    pedidoFixture({
+      status: "pago",
+      total_centavos: 8900,
+      pago_em: "2026-11-10T15:00:00.000Z",
+      created_at: "2026-11-10T14:00:00.000Z",
+      itens: [{ produto_id: "acolher", nome: "Acolher", qtd: 1, preco_unitario_centavos: 8900 }],
+    }),
+    pedidoFixture({
+      id: "b",
+      status: "entregue",
+      total_centavos: 17800,
+      pago_em: "2026-11-18T18:00:00.000Z",
+      created_at: "2026-11-18T17:00:00.000Z",
+      itens: [
+        { produto_id: "despertar", nome: "Despertar", qtd: 1, preco_unitario_centavos: 8900 },
+        { produto_id: "permanecer", nome: "Permanecer", qtd: 1, preco_unitario_centavos: 8900 },
+      ],
+    }),
+  ];
+
+  const pedidosSerie = serieVendas(pedidos, "2026-11-01", "2026-11-30", METRICA_PEDIDOS);
+  const dia10 = pedidosSerie.pontos.find((ponto) => ponto.dia === "2026-11-10");
+  const dia18 = pedidosSerie.pontos.find((ponto) => ponto.dia === "2026-11-18");
+  assert.equal(dia10.acumulado, 1);
+  assert.equal(dia18.acumulado, 2);
+
+  const velasSerie = serieVendas(pedidos, "2026-11-01", "2026-11-30", METRICA_VELAS);
+  assert.equal(velasSerie.pontos.find((ponto) => ponto.dia === "2026-11-10").acumulado, 1);
+  assert.equal(velasSerie.pontos.find((ponto) => ponto.dia === "2026-11-18").acumulado, 3);
+
+  const reaisSerie = serieVendas(pedidos, "2026-11-01", "2026-11-30", METRICA_REAIS);
+  assert.equal(reaisSerie.pontos.find((ponto) => ponto.dia === "2026-11-10").acumulado, 8900);
+  assert.equal(reaisSerie.pontos.find((ponto) => ponto.dia === "2026-11-18").acumulado, 8900 + 17800);
+
+  const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
+  assert.match(telas, /Acumulado de pedidos/);
+  assert.match(telas, /Acumulado de velas/);
+  assert.match(telas, /Acumulado em R\$/);
+  assert.match(telas, /graficoLinha\(pontos, estado\.metrica/);
+  assert.match(telas, /eixoBonito\(maior, metrica\)/);
+  assert.doesNotMatch(telas, /eixoBonito\(maior, METRICA_REAIS\)/);
 });
 
 test("estoque agrupa a coleção e marca menos de 3 como baixo", () => {

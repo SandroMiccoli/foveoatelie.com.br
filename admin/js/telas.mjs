@@ -276,7 +276,30 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
   return svg;
 }
 
-function graficoLinha(pontos, diaAtivo, larguraInformada) {
+function tituloAcumulado(metrica) {
+  if (metrica === METRICA_PEDIDOS) return "Acumulado de pedidos";
+  if (metrica === METRICA_VELAS) return "Acumulado de velas";
+  return "Acumulado em R$";
+}
+
+function notaAcumulado(metrica) {
+  if (metrica === METRICA_PEDIDOS) return "Pedidos somados dia a dia, no mesmo período.";
+  if (metrica === METRICA_VELAS) return "Velas somadas dia a dia, no mesmo período.";
+  return "Valor vendido somado dia a dia, no mesmo período.";
+}
+
+function rotuloLinhaAcumulado(metrica) {
+  if (metrica === METRICA_PEDIDOS) return "Linha dos pedidos acumulados no período";
+  if (metrica === METRICA_VELAS) return "Linha das velas acumuladas no período";
+  return "Linha do valor acumulado no período";
+}
+
+function formatarAcumulado(valor, metrica) {
+  if (metrica === METRICA_REAIS) return formatarPreco(valor || 0);
+  return String(valor || 0);
+}
+
+function graficoLinha(pontos, metrica, diaAtivo, larguraInformada) {
   const largura = Math.max(280, larguraInformada || 640);
   const altura = 180;
   const esquerda = 80;
@@ -286,7 +309,7 @@ function graficoLinha(pontos, diaAtivo, larguraInformada) {
   const mioloL = largura - esquerda - direita;
   const mioloA = altura - topo - base;
   const maior = Math.max(0, ...pontos.map((ponto) => ponto.acumulado));
-  const eixo = eixoBonito(maior, METRICA_REAIS);
+  const eixo = eixoBonito(maior, metrica);
   const maximo = Math.max(eixo.teto, 1);
   const n = Math.max(pontos.length, 1);
   const slot = mioloL / n;
@@ -296,7 +319,7 @@ function graficoLinha(pontos, diaAtivo, larguraInformada) {
     width: String(largura),
     height: String(altura),
     role: "img",
-    "aria-label": "Linha do valor acumulado no período",
+    "aria-label": rotuloLinhaAcumulado(metrica),
   });
 
   for (const marca of eixo.marcas) {
@@ -313,7 +336,7 @@ function graficoLinha(pontos, diaAtivo, larguraInformada) {
       y: String(y + 4),
       class: "grafico-eixo",
       "text-anchor": "end",
-    }, [document.createTextNode(rotuloEixo(marca, METRICA_REAIS))]));
+    }, [document.createTextNode(rotuloEixo(marca, metrica))]));
   }
 
   const coords = pontos.map((ponto, indice) => {
@@ -353,14 +376,20 @@ function graficoLinha(pontos, diaAtivo, larguraInformada) {
   return svg;
 }
 
+function captionTabela(metrica) {
+  if (metrica === METRICA_PEDIDOS) return "Vendas do período, por dia, e o acumulado de pedidos.";
+  if (metrica === METRICA_VELAS) return "Vendas do período, por dia, e o acumulado de velas.";
+  return "Vendas do período, por dia, e o acumulado em reais.";
+}
+
 function tabelaOculta(pontos, metrica) {
   const corpo = pontos.map((ponto) => el("tr", {}, [
     el("td", { text: rotuloDia(ponto.dia) }),
     el("td", { text: metrica === METRICA_REAIS ? formatarPreco(ponto.valor) : String(ponto.valor) }),
-    el("td", { text: formatarPreco(ponto.acumulado) }),
+    el("td", { text: formatarAcumulado(ponto.acumulado, metrica) }),
   ]));
   return el("table", { class: "sr-only" }, [
-    el("caption", { text: "Vendas do período, por dia, e o acumulado em reais." }),
+    el("caption", { text: captionTabela(metrica) }),
     el("thead", {}, [
       el("tr", {}, [
         el("th", { scope: "col", text: "Dia" }),
@@ -529,10 +558,10 @@ export function mioloInicio(estado) {
       }),
     ]),
     el("section", { class: "bloco", "aria-labelledby": "titulo-acumulado" }, [
-      el("h2", { id: "titulo-acumulado", text: "Acumulado" }),
-      el("p", { class: "grafico-nota", text: "Valor vendido somado dia a dia, no mesmo período." }),
+      el("h2", { id: "titulo-acumulado", text: tituloAcumulado(estado.metrica) }),
+      el("p", { class: "grafico-nota", text: notaAcumulado(estado.metrica) }),
       pontos.length
-        ? el("div", { class: "grafico-caixa" }, [graficoLinha(pontos, estado.diaAtivo, estado.largura)])
+        ? el("div", { class: "grafico-caixa" }, [graficoLinha(pontos, estado.metrica, estado.diaAtivo, estado.largura)])
         : null,
     ]),
   ]);

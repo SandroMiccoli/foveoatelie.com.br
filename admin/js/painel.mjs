@@ -1031,17 +1031,20 @@ export function serieVendas(pedidos, de, ate, metrica) {
     valores.set(dia, valores.get(dia) + parcela);
   }
   let acumulado = 0;
+  let totalReais = 0;
   const pontos = dias.map((dia) => {
-    const doDia = reais.get(dia);
+    const doDia = valores.get(dia);
+    const reaisDoDia = reais.get(dia);
     acumulado += doDia;
+    totalReais += reaisDoDia;
     return {
       dia,
-      valor: valores.get(dia),
-      reais: doDia,
+      valor: doDia,
+      reais: reaisDoDia,
       acumulado,
     };
   });
-  return { de, ate, metrica: modo, pontos, totalReais: acumulado };
+  return { de, ate, metrica: modo, pontos, totalReais };
 }
 
 export function descreverPonto(ponto, metrica) {
