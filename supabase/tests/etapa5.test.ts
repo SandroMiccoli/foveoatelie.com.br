@@ -345,8 +345,8 @@ test("estoque alerta só na descida abaixo de 3, e a recuperação rearma", () =
 });
 
 test("saldo e token não repetem no mesmo dia de São Paulo", () => {
-  assert.equal(saldoAbaixo(5000), false);
-  assert.equal(saldoAbaixo(4999), true);
+  assert.equal(saldoAbaixo(1500), false);
+  assert.equal(saldoAbaixo(1499), true);
   assert.equal(saldoAbaixo(-1), false);
   assert.equal(chaveDiaSp(new Date("2026-11-21T02:30:00.000Z")), "2026-11-20");
   const chave = chaveDiaSp(new Date("2026-11-21T02:30:00.000Z"));
@@ -354,7 +354,8 @@ test("saldo e token não repetem no mesmo dia de São Paulo", () => {
   assert.equal(podeRegistrarAviso(ocupadas, "saldo_baixo", chave), false);
   assert.equal(podeRegistrarAviso(ocupadas, "saldo_baixo", "2026-11-21"), true);
   assert.equal(podeRegistrarAviso(ocupadas, "token_melhor_envio", chave), true);
-  assert.match(mensagemSaldo(4999), /R\$ 49,99/);
+  assert.match(mensagemSaldo(1499), /R\$ 14,99/);
+  assert.match(mensagemSaldo(1499), /abaixo de R\$ 15,00/);
   assert.match(mensagemToken("recusado"), /recusou a renovação/);
 });
 

@@ -231,9 +231,9 @@ SELECT vault.create_secret('https://bbksditqlgdjftwowtje.supabase.co', 'foveo_su
 SELECT vault.create_secret('<service_role>', 'foveo_service_role_key');
 ```
 
-O horário é `30 11 * * *` UTC, 08:30 em São Paulo. A função renova o token se faltar menos de 7 dias, ou se `expires_at` estiver nulo. Lê `GET /api/v2/me/balance` e, se o saldo estiver abaixo de R$ 50, grava o aviso do dia. Em seguida manda o que ainda não saiu.
+O horário é `30 11 * * *` UTC, 08:30 em São Paulo. A função renova o token se faltar menos de 7 dias, ou se `expires_at` estiver nulo. Lê `GET /api/v2/me/balance` e, se o saldo estiver abaixo de R$ 15, grava o aviso do dia. Em seguida manda o que ainda não saiu.
 
-Avisos: estoque abaixo de 3 (uma vez por cruzamento, em venda, produção ou ajuste; voltar a 3 libera a próxima), saldo abaixo de R$ 50 (uma vez por dia), problema de entrega no webhook (cancelada, não entregue, pausada, suspensa, devolução) e falha ao renovar o token (uma vez por dia). O POST ao bot usa `Authorization: Bearer` e `X-Automation-Key`, com timeout de 8 segundos, e não segura pagamento, etiqueta nem webhook. O painel lista em `/avisos`.
+Avisos: estoque abaixo de 3 (uma vez por cruzamento, em venda, produção ou ajuste; voltar a 3 libera a próxima), saldo abaixo de R$ 15 (uma vez por dia), problema de entrega no webhook (cancelada, não entregue, pausada, suspensa, devolução) e falha ao renovar o token (uma vez por dia). O POST ao bot usa `Authorization: Bearer` e `X-Automation-Key`, com timeout de 8 segundos, e não segura pagamento, etiqueta nem webhook. O painel lista em `/avisos`.
 
 Deploy, na raiz, com a CLI autenticada. Não rode daqui. O bundle de cada função inclui os arquivos compartilhados que ela importa.
 
