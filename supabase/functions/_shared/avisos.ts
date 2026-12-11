@@ -5,7 +5,7 @@
 import { emSegundoPlano } from "./segundo-plano.ts";
 
 export const ESTOQUE_MINIMO = 3;
-export const SALDO_BAIXO_CENTAVOS = 5000;
+export const SALDO_BAIXO_CENTAVOS = 1500;
 
 export const TIPOS_AVISO = [
   "estoque_baixo",
@@ -128,7 +128,7 @@ export function mensagemEstoque(nome: string, disponivel: number): string {
 }
 
 export function mensagemSaldo(centavos: number): string {
-  return "O saldo do Melhor Envio está em " + formatarReais(centavos) + ", abaixo de R$ 50,00.";
+  return "O saldo do Melhor Envio está em " + formatarReais(centavos) + ", abaixo de R$ 15,00.";
 }
 
 export function mensagemToken(motivo: string): string {
