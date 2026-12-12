@@ -850,13 +850,17 @@ html.has-logo-handoff .site-header.is-logo .brand .logo-crop img {
 
 .product-photo {
   margin: 0;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
 }
 
 .product-photo img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  aspect-ratio: 3 / 4;
   object-fit: cover;
+  object-position: center;
 }
 
 .moments {
