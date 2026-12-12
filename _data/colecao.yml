@@ -54,7 +54,7 @@ produtos:
     perfil: "Quente • Terroso • Cremoso"
     descricao: "A manteiga de karité é rica em vitamina E. Ela é absorvida devagar e deixa na pele uma camada macia, que acompanha o toque por mais tempo. Patchouli e vanilla dão um aroma quente e confortável, bom para um toque lento e acolhedor."
     mensagem: "Olá! Tenho interesse na vela de massagem Acolher, da coleção 2026 da Foveō."
-    image: ""
+    image: "/assets/produtos/acolher.webp"
   - numero: "02"
     slug: "despertar"
     nome: "Despertar"
@@ -64,7 +64,7 @@ produtos:
     perfil: "Floral • Cítrico • Sedoso"
     descricao: "A manteiga de manga é a mais leve da nossa coleção. Derrete assim que encosta na pele, espalha fácil e é absorvida com pouca sensação oleosa, deixando um toque liso e sedoso. Ajuda a pele a ficar macia e hidratada depois da massagem. O ylang ylang traz o floral, a bergamota o cítrico e o gengibre um calor picante. Uma composição aromática sensual."
     mensagem: "Olá! Tenho interesse na vela de massagem Despertar, da coleção 2026 da Foveō."
-    image: ""
+    image: "/assets/produtos/despertar.webp"
   - numero: "03"
     slug: "permanecer"
     nome: "Permanecer"
@@ -74,7 +74,7 @@ produtos:
     perfil: "Cremoso • Floral • Aveludado"
     descricao: "A manteiga de cacau é a mais firme e encorpada dessa coleção. Derrete com o calor do corpo e forma sobre a pele uma película fina. A textura é densa e aveludada e pede movimentos lentos. A essência de flor de café traz um floral delicado, para os momentos de pausa."
     mensagem: "Olá! Tenho interesse na vela de massagem Permanecer, da coleção 2026 da Foveō."
-    image: ""
+    image: "/assets/produtos/permanecer.webp"
 
 ritual:
   rotulo: "Como acontece"
