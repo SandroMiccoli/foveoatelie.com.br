@@ -2,6 +2,7 @@
 // pela Orders API (POST /v1/orders). Não usa a Preferences API.
 // O total é recalculado no banco. O frete é recotado aqui. Deploy: README.md.
 
+import { notificarPedidoPago } from "../_shared/aplicar-order.ts";
 import { credenciaisSupabase, cotarItens, type OpcaoFrete } from "../_shared/frete.ts";
 import { json, origemDoPedido, origemPermitida, cabecalhosCors } from "../_shared/http.ts";
 import {
@@ -9,6 +10,7 @@ import {
   checkoutUrlConfiavel,
   cpfDigitos,
   itensPagamento,
+  normalizarCupomCodigo,
   partirNome,
   somaItensCentavos,
   telefoneMp,
@@ -31,6 +33,7 @@ type PedidoValidado = {
   cliente_email: string;
   cliente_telefone: string;
   cliente_cpf: string | null;
+  cupom_codigo: string | null;
   entrega_tipo: "envio" | "retirada";
   frete_id: string;
   cep: string;
@@ -47,11 +50,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(origin, 405, { erro: "metodo" });
 
   const cred = credenciaisSupabase();
-  const tokenMp = (Deno.env.get("MERCADO_PAGO_ACCESS_TOKEN") ?? "").trim();
-  if (!cred || !tokenMp) {
+  if (!cred) {
     console.error("criar-pedido: credencial ausente");
     return json(origin, 503, { erro: "pagamento_indisponivel" });
   }
+  const tokenMp = (Deno.env.get("MERCADO_PAGO_ACCESS_TOKEN") ?? "").trim();
 
   let bruto = "";
   try {
@@ -71,6 +74,7 @@ Deno.serve(async (req) => {
   const pedido = lerPedido(corpo);
   if (!pedido) return json(origin, 400, { erro: "pedido_invalido" });
   if (pedido.entrega_tipo === "envio" && !pedido.cliente_cpf) return json(origin, 400, { erro: "cpf" });
+  if (pedido.cupom_codigo && !pedido.cliente_cpf) return json(origin, 400, { erro: "cpf" });
 
   const itens = lerItens(corpo);
   if (!itens) return json(origin, 400, { erro: "pedido_invalido" });
@@ -95,29 +99,38 @@ Deno.serve(async (req) => {
     frete = achou;
   }
 
-  const reservado = await rpc(cred, "reservar_pedido", {
-    payload: {
-      idempotency_key: pedido.idempotency_key,
-      cliente_nome: pedido.cliente_nome,
-      cliente_email: pedido.cliente_email,
-      cliente_telefone: pedido.cliente_telefone,
-      entrega_tipo: pedido.entrega_tipo,
-      endereco: pedido.endereco,
-      itens: itens.map((item) => ({ produto_id: item.produto_id, qtd: item.qtd })),
-      frete: {
-        id: frete.id,
-        transportadora: frete.transportadora,
-        servico: frete.servico,
-        preco_centavos: frete.preco_centavos,
-        prazo_dias: frete.prazo_dias,
-      },
+  const payloadReserva: Record<string, unknown> = {
+    idempotency_key: pedido.idempotency_key,
+    cliente_nome: pedido.cliente_nome,
+    cliente_email: pedido.cliente_email,
+    cliente_telefone: pedido.cliente_telefone,
+    entrega_tipo: pedido.entrega_tipo,
+    endereco: pedido.endereco,
+    itens: itens.map((item) => ({ produto_id: item.produto_id, qtd: item.qtd })),
+    frete: {
+      id: frete.id,
+      transportadora: frete.transportadora,
+      servico: frete.servico,
+      preco_centavos: frete.preco_centavos,
+      prazo_dias: frete.prazo_dias,
     },
-  });
+  };
+  if (pedido.cliente_cpf) payloadReserva.cliente_cpf = pedido.cliente_cpf;
+  if (pedido.cupom_codigo) payloadReserva.cupom_codigo = pedido.cupom_codigo;
+
+  const reservado = await rpc(cred, "reservar_pedido", { payload: payloadReserva });
 
   if (!reservado) return json(origin, 503, { erro: "pagamento_indisponivel" });
   if (reservado.ok !== true) {
     const erro = typeof reservado.erro === "string" ? reservado.erro : "pedido_invalido";
-    const status = erro === "estoque" || erro === "idempotencia" ? 409 : 400;
+    const statusCupom = new Set([
+      "cupom_invalido",
+      "cupom_expirado",
+      "cupom_esgotado",
+      "cupom_ja_usado",
+      "cupom_cliente",
+    ]);
+    const status = erro === "estoque" || erro === "idempotencia" || statusCupom.has(erro) ? 409 : 400;
     return json(origin, status, { erro });
   }
 
@@ -128,9 +141,29 @@ Deno.serve(async (req) => {
     return json(origin, 503, { erro: "pagamento_indisponivel" });
   }
 
-  // reservar_pedido não conhece o CPF. Falha aqui não barra o pagamento:
-  // o pedido aparece sem CPF no painel e a etiqueta espera.
+  // Fallback se a reserva antiga ainda não recebeu o CPF no payload.
   if (pedido.cliente_cpf) await gravarCpf(cred, pedidoId, pedido.cliente_cpf);
+
+  if (total === 0) {
+    const gratis = await rpc(cred, "confirmar_pedido_gratis", { p_pedido_id: pedidoId });
+    if (!gratis || gratis.ok !== true) {
+      const erro = typeof gratis?.erro === "string" ? gratis.erro : "pagamento_indisponivel";
+      if (erro !== "pedido_invalido" && gratis?.ja !== true) {
+        await rpc(cred, "liberar_pedido", { p_pedido_id: pedidoId });
+      }
+      return json(origin, erro === "cupom_esgotado" || erro === "sem_estoque" ? 409 : 503, { erro });
+    }
+    if (gratis.ja !== true) {
+      await notificarPedidoPago(pedidoId, "criar-pedido");
+    }
+    return json(origin, 200, { pedido_id: pedidoId, confirmado: true });
+  }
+
+  if (!tokenMp) {
+    console.error("criar-pedido: token Mercado Pago ausente");
+    await rpc(cred, "liberar_pedido", { p_pedido_id: pedidoId });
+    return json(origin, 503, { erro: "pagamento_indisponivel" });
+  }
 
   const checkoutSalvo = typeof reservado.mp_checkout_url === "string" ? reservado.mp_checkout_url : "";
   const orderSalva = typeof reservado.mp_order_id === "string" ? reservado.mp_order_id : "";
@@ -234,6 +267,9 @@ function lerPedido(corpo: unknown): PedidoValidado | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   const fone = telefone.startsWith("55") && telefone.length > 11 ? telefone.slice(2) : telefone;
   if (!/^\d{10,11}$/.test(fone)) return null;
+  const cupomBruto = typeof dados.cupom_codigo === "string" ? dados.cupom_codigo.trim() : "";
+  const cupomCodigo = cupomBruto ? normalizarCupomCodigo(cupomBruto) : null;
+  if (cupomBruto && !cupomCodigo) return null;
 
   const entrega = dados.entrega;
   if (!entrega || typeof entrega !== "object") return null;
@@ -245,6 +281,7 @@ function lerPedido(corpo: unknown): PedidoValidado | null {
       cliente_email: email,
       cliente_telefone: fone,
       cliente_cpf: cpfDigitos(c.cpf),
+      cupom_codigo: cupomCodigo,
       entrega_tipo: "retirada",
       frete_id: "retirada",
       cep: "",
@@ -279,6 +316,7 @@ function lerPedido(corpo: unknown): PedidoValidado | null {
     cliente_email: email,
     cliente_telefone: fone,
     cliente_cpf: cpfDigitos(c.cpf),
+    cupom_codigo: cupomCodigo,
     entrega_tipo: "envio",
     frete_id: freteId,
     cep,

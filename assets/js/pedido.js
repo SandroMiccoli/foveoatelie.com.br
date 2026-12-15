@@ -157,6 +157,14 @@
       desconto.className += " pedido-linha--desconto";
       totais.appendChild(desconto);
     }
+    if (dados.cupom_desconto_centavos > 0) {
+      var rotuloCupom = dados.cupom_codigo
+        ? "Cupom " + dados.cupom_codigo
+        : "Cupom";
+      var cupom = linha(rotuloCupom, "– " + formatarBRL(dados.cupom_desconto_centavos));
+      cupom.className += " pedido-linha--desconto";
+      totais.appendChild(cupom);
+    }
     var frete = dados.frete || {};
     var freteNome = dados.entrega_tipo === "retirada"
       ? "Retirada em BH"

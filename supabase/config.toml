@@ -13,3 +13,6 @@ verify_jwt = false
 
 [functions.consultar-pedido]
 verify_jwt = false
+
+[functions.validar-cupom]
+verify_jwt = false
