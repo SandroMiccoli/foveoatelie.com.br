@@ -17,6 +17,8 @@ export type DadosEmail = {
   itens: ItemEmail[];
   subtotal_centavos: number;
   desconto_centavos: number;
+  cupom_codigo?: string;
+  cupom_desconto_centavos?: number;
   frete_centavos: number;
   total_centavos: number;
   transportadora: string;
@@ -89,6 +91,10 @@ export function textoEmail(dados: DadosEmail): string {
       linhas.push(item.qtd + " × " + item.nome + " — " + reaisEmail(item.preco_unitario_centavos * item.qtd));
     }
     if (dados.desconto_centavos > 0) linhas.push("Desconto do combo: " + reaisEmail(dados.desconto_centavos));
+    if ((dados.cupom_desconto_centavos || 0) > 0) {
+      const rotulo = dados.cupom_codigo ? "Cupom " + dados.cupom_codigo : "Cupom";
+      linhas.push(rotulo + ": " + reaisEmail(dados.cupom_desconto_centavos || 0));
+    }
     const frete = dados.entrega_tipo === "retirada"
       ? "Retirada em BH"
       : [dados.transportadora, dados.servico].filter(Boolean).join(" ") || "Envio";
@@ -140,6 +146,10 @@ export function htmlEmail(dados: DadosEmail): string {
     }
     tabela += linhaHtml("Subtotal", reaisEmail(dados.subtotal_centavos));
     if (dados.desconto_centavos > 0) tabela += linhaHtml("Desconto do combo", reaisEmail(dados.desconto_centavos));
+    if ((dados.cupom_desconto_centavos || 0) > 0) {
+      const rotulo = dados.cupom_codigo ? "Cupom " + dados.cupom_codigo : "Cupom";
+      tabela += linhaHtml(rotulo, reaisEmail(dados.cupom_desconto_centavos || 0));
+    }
     const freteNome = dados.entrega_tipo === "retirada"
       ? "Retirada em BH"
       : [dados.transportadora, dados.servico].filter(Boolean).join(" · ") || "Envio";

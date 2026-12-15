@@ -75,6 +75,8 @@ async function lerPedido(cred: Cred, pedidoId: string): Promise<DadosEmail | nul
     "itens",
     "subtotal_centavos",
     "desconto_centavos",
+    "cupom_codigo",
+    "cupom_desconto_centavos",
     "frete_centavos",
     "total_centavos",
     "frete",

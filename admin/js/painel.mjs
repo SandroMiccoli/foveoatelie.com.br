@@ -17,6 +17,7 @@ export const ROTAS = {
   "/movimentos": "movimentos",
   "/clientes": "clientes",
   "/avisos": "avisos",
+  "/cupons": "cupons",
   "/respostas": "respostas",
 };
 
@@ -103,6 +104,8 @@ export const SELECT_PEDIDOS = [
   "frete_centavos",
   "subtotal_centavos",
   "desconto_centavos",
+  "cupom_codigo",
+  "cupom_desconto_centavos",
   "total_centavos",
   "status",
   "teste",
@@ -150,6 +153,7 @@ export function tituloDaRota(caminho) {
     "/movimentos": "Movimentos",
     "/clientes": "Clientes",
     "/avisos": "Avisos",
+    "/cupons": "Cupons",
     "/respostas": "Respostas",
   };
   const nome = nomes[normalizarCaminho(caminho)];
@@ -352,6 +356,8 @@ export function normalizarPedido(row) {
     frete_centavos: centavosOuNulo(row.frete_centavos),
     subtotal_centavos: centavosOuNulo(row.subtotal_centavos),
     desconto_centavos: centavosOuNulo(row.desconto_centavos),
+    cupom_codigo: textoOuVazio(row.cupom_codigo).toUpperCase(),
+    cupom_desconto_centavos: centavosOuNulo(row.cupom_desconto_centavos),
     total_centavos: centavosOuNulo(row.total_centavos),
     status: typeof row.status === "string" ? row.status : "",
     teste: row.teste === true,
@@ -2110,6 +2116,127 @@ export async function listarAvisos(config, accessToken, fetchImpl, signal) {
   );
   if (!resposta.ok) return resposta;
   return { ok: true, linhas: resposta.linhas.map(normalizarAviso).filter(Boolean) };
+}
+
+export function normalizarCupom(row) {
+  if (!row || typeof row !== "object") return null;
+  const id = typeof row.id === "string" ? row.id : "";
+  const codigo = textoOuVazio(row.codigo).toUpperCase();
+  if (!id || !codigo) return null;
+  const percentual = Number(row.percentual);
+  const usos = Number(row.usos);
+  const maxUsos = row.max_usos == null || row.max_usos === "" ? null : Number(row.max_usos);
+  const maxVelas = row.max_velas == null || row.max_velas === "" ? null : Number(row.max_velas);
+  return {
+    id,
+    codigo,
+    percentual: Number.isFinite(percentual) ? percentual : 0,
+    max_usos: Number.isFinite(maxUsos) && maxUsos >= 1 ? maxUsos : null,
+    max_velas: Number.isFinite(maxVelas) && maxVelas >= 1 ? maxVelas : null,
+    usos: Number.isFinite(usos) && usos >= 0 ? usos : 0,
+    expira_em: typeof row.expira_em === "string" ? row.expira_em : "",
+    um_por_cliente: row.um_por_cliente === true,
+    ativo: row.ativo !== false,
+    criado_em: typeof row.criado_em === "string" ? row.criado_em : "",
+    atualizado_em: typeof row.atualizado_em === "string" ? row.atualizado_em : "",
+  };
+}
+
+export function rotuloDescontoCupom(percentual, maxVelas) {
+  const pct = Number(percentual);
+  if (!Number.isFinite(pct) || pct < 1) return "";
+  const limite = maxVelas == null || maxVelas === "" ? null : Number(maxVelas);
+  if (Number.isFinite(limite) && limite >= 1) {
+    return pct + "% em até " + limite + (limite === 1 ? " vela fora do combo" : " velas fora do combo");
+  }
+  return pct + "% no combo";
+}
+
+export function resumoCupons(linhas) {
+  const n = linhas.length;
+  const ativos = linhas.filter((linha) => linha.ativo).length;
+  const base = n === 1 ? "1 cupom" : n + " cupons";
+  if (!n) return "Nenhum cupom ainda.";
+  return base + ", " + ativos + (ativos === 1 ? " ativo." : " ativos.");
+}
+
+export async function listarCupons(config, accessToken, fetchImpl, signal) {
+  const resposta = await lerTabela(
+    config,
+    accessToken,
+    "/rest/v1/cupons?select=id,codigo,percentual,max_usos,max_velas,usos,expira_em,um_por_cliente,ativo,criado_em,atualizado_em&order=criado_em.desc&limit=200",
+    fetchImpl,
+    signal,
+  );
+  if (!resposta.ok) return resposta;
+  return { ok: true, linhas: resposta.linhas.map(normalizarCupom).filter(Boolean) };
+}
+
+export async function criarCupom(config, accessToken, dados, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_criar_cupom", {
+    p_codigo: dados.codigo,
+    p_percentual: dados.percentual,
+    p_max_usos: dados.max_usos,
+    p_max_velas: dados.max_velas,
+    p_expira_em: dados.expira_em,
+    p_um_por_cliente: dados.um_por_cliente,
+    p_ativo: dados.ativo,
+  }, fetchImpl);
+}
+
+export async function atualizarCupom(config, accessToken, dados, fetchImpl) {
+  return chamarRpc(config, accessToken, "admin_atualizar_cupom", {
+    p_id: dados.id,
+    p_codigo: dados.codigo,
+    p_percentual: dados.percentual,
+    p_max_usos: dados.max_usos,
+    p_limpar_max_usos: dados.limpar_max_usos === true,
+    p_max_velas: dados.max_velas,
+    p_limpar_max_velas: dados.limpar_max_velas === true,
+    p_expira_em: dados.expira_em,
+    p_limpar_expira_em: dados.limpar_expira_em === true,
+    p_um_por_cliente: dados.um_por_cliente,
+    p_ativo: dados.ativo,
+  }, fetchImpl);
+}
+
+export function mensagemDeCupom(erro) {
+  if (erro === "codigo") return "Use um código com letras, números, hífen ou underline.";
+  if (erro === "codigo_duplicado") return "Já existe um cupom com esse código.";
+  if (erro === "percentual") return "O percentual precisa ser de 1 a 100.";
+  if (erro === "max_usos") return "O limite de usos precisa ser pelo menos 1 e não pode ser menor que os usos atuais.";
+  if (erro === "max_velas") return "O limite de velas precisa ser de 1 a 99, ou vazio.";
+  if (erro === "nao_encontrado") return "Esse cupom não está mais na lista.";
+  if (erro === "nao_autorizado") return "Sua sessão não tem permissão para isso.";
+  return "Não consegui salvar o cupom. Tente de novo.";
+}
+
+/** Campo date (YYYY-MM-DD) a partir de timestamptz, no fuso de São Paulo. */
+export function dataCampoDeIso(valor) {
+  if (!valor) return "";
+  const data = new Date(valor);
+  if (Number.isNaN(data.getTime())) return "";
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(data);
+  const y = partes.find((p) => p.type === "year")?.value;
+  const m = partes.find((p) => p.type === "month")?.value;
+  const d = partes.find((p) => p.type === "day")?.value;
+  if (!y || !m || !d) return "";
+  return y + "-" + m + "-" + d;
+}
+
+/** Fim do dia em São Paulo → timestamptz ISO para a RPC. */
+export function isoFimDoDiaSp(yyyyMmDd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(yyyyMmDd || "").trim());
+  if (!m) return null;
+  const iso = m[1] + "-" + m[2] + "-" + m[3] + "T23:59:59.999-03:00";
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return null;
+  return data.toISOString();
 }
 
 export async function resolverAviso(config, accessToken, avisoId, resolvido, fetchImpl) {
