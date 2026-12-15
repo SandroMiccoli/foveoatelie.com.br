@@ -68,9 +68,11 @@ Deno.serve(async (req) => {
     return json(origin, status, { erro });
   }
 
+  const maxVelas = resultado.max_velas;
   return json(origin, 200, {
     codigo: typeof resultado.codigo === "string" ? resultado.codigo : codigo,
     percentual: typeof resultado.percentual === "number" ? resultado.percentual : 0,
+    max_velas: typeof maxVelas === "number" && Number.isInteger(maxVelas) ? maxVelas : null,
     desconto_centavos: typeof resultado.desconto_centavos === "number" ? resultado.desconto_centavos : 0,
     produtos_centavos: typeof resultado.produtos_centavos === "number" ? resultado.produtos_centavos : 0,
     combo_centavos: typeof resultado.combo_centavos === "number" ? resultado.combo_centavos : 0,

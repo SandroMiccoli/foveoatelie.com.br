@@ -7,6 +7,8 @@ import {
   retentativaDePagamento,
   assinaturaValida,
   diagnosticarAssinatura,
+  avaliarPrecoCupom,
+  calcularPrecoCentavos,
   centavosParaReais,
   checkoutUrlConfiavel,
   cpfDigitos,
@@ -32,7 +34,7 @@ test("centavos viram reais com duas casas", () => {
   assert.equal(reaisParaCentavos("18,90"), 1890);
 });
 
-test("cupom desconta só o percentual das velas", () => {
+test("cupom sem limite aplica o percentual no combo", () => {
   assert.equal(descontoCupomCentavos(6000, 50), 3000);
   assert.equal(descontoCupomCentavos(11000, 100), 11000);
   assert.equal(descontoCupomCentavos(15000, 10), 1500);
@@ -43,10 +45,55 @@ test("cupom desconta só o percentual das velas", () => {
   assert.equal(normalizarCupomCodigo("ok-1"), "OK-1");
   assert.equal(normalizarCupomCodigo("!!!"), null);
   assert.equal(normalizarCupomCodigo(""), null);
+
+  const semLimite = avaliarPrecoCupom({ qtd: 2, percentual: 50, maxVelas: null });
+  assert.ok(semLimite);
+  assert.equal(semLimite.combo_centavos, 11000);
+  assert.equal(semLimite.produtos_centavos, 5500);
+  assert.equal(semLimite.desconto_centavos, 5500);
+});
+
+test("cupom com max_velas tira N velas do combo", () => {
+  assert.equal(calcularPrecoCentavos(0), 0);
+  assert.equal(calcularPrecoCentavos(1), 6000);
+  assert.equal(calcularPrecoCentavos(2), 11000);
+  assert.equal(calcularPrecoCentavos(3), 15000);
+
+  // 100% / 1 vela, sacola de 2: R$ 0 + R$ 60 = R$ 60
+  const cemDois = avaliarPrecoCupom({ qtd: 2, percentual: 100, maxVelas: 1 });
+  assert.ok(cemDois);
+  assert.equal(cemDois.velas_cupom, 1);
+  assert.equal(cemDois.unitario_com_desconto_centavos, 0);
+  assert.equal(cemDois.restantes_centavos, 6000);
+  assert.equal(cemDois.produtos_centavos, 6000);
+  assert.equal(cemDois.desconto_centavos, 5000);
+
+  // 50% / 1 vela, sacola de 2: R$ 30 + R$ 60 = R$ 90
+  const cinquentaDois = avaliarPrecoCupom({ qtd: 2, percentual: 50, maxVelas: 1 });
+  assert.ok(cinquentaDois);
+  assert.equal(cinquentaDois.unitario_com_desconto_centavos, 3000);
+  assert.equal(cinquentaDois.restantes_centavos, 6000);
+  assert.equal(cinquentaDois.produtos_centavos, 9000);
+
+  // 50% / 1 vela, sacola de 3: R$ 30 + R$ 110 (combo de 2) = R$ 140
+  const cinquentaTres = avaliarPrecoCupom({ qtd: 3, percentual: 50, maxVelas: 1 });
+  assert.ok(cinquentaTres);
+  assert.equal(cinquentaTres.unitario_com_desconto_centavos, 3000);
+  assert.equal(cinquentaTres.restantes_centavos, 11000);
+  assert.equal(cinquentaTres.produtos_centavos, 14000);
+
+  // 100% / 1 vela, sacola de 1: R$ 0
+  const cemUm = avaliarPrecoCupom({ qtd: 1, percentual: 100, maxVelas: 1 });
+  assert.ok(cemUm);
+  assert.equal(cemUm.produtos_centavos, 0);
+  assert.equal(cemUm.restantes_centavos, 0);
+  assert.equal(cemUm.desconto_centavos, 6000);
 });
 
 test("itens do checkout com cupom 100% cobram só o frete", () => {
-  const produtos = 6000 - descontoCupomCentavos(6000, 100);
+  const avaliacao = avaliarPrecoCupom({ qtd: 1, percentual: 100, maxVelas: 1 });
+  assert.ok(avaliacao);
+  const produtos = avaliacao.produtos_centavos;
   const items = itensPagamento(
     [{ nome: "Acolher", qtd: 1 }],
     produtos,

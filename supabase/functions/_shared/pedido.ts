@@ -24,12 +24,81 @@ export function centavosParaReais(centavos: number): string {
   return (negativo ? "-" : "") + String(reais) + "." + String(cents).padStart(2, "0");
 }
 
-// Desconto percentual só sobre as velas (já com combo). Espelha o SQL.
+// Espelha public.calcular_preco_centavos (1=6000, 2=11000, 3=15000…).
+export function calcularPrecoCentavos(qtd: number): number {
+  if (!Number.isInteger(qtd) || qtd < 1) return 0;
+  const trios = Math.floor(qtd / 3);
+  const resto = qtd % 3;
+  const porResto = resto === 0 ? 0 : resto === 1 ? 6000 : 11000;
+  return trios * 15000 + porResto;
+}
+
+// Desconto percentual sobre o combo inteiro (cupom sem max_velas). Espelha o SQL.
 export function descontoCupomCentavos(produtosCentavos: number, percentual: number): number {
   if (!Number.isInteger(produtosCentavos) || produtosCentavos < 0) return 0;
   if (!Number.isInteger(percentual) || percentual < 1 || percentual > 100) return 0;
   const desconto = Math.floor((produtosCentavos * percentual) / 100);
   return desconto > produtosCentavos ? produtosCentavos : desconto;
+}
+
+export type AvaliacaoCupomPreco = {
+  combo_centavos: number;
+  produtos_centavos: number;
+  desconto_centavos: number;
+  velas_cupom: number;
+  velas_restantes: number;
+  unitario_com_desconto_centavos: number;
+  restantes_centavos: number;
+};
+
+// Espelha private.avaliar_cupom na parte do preço.
+// Com max_velas: N velas saem do combo a unitário×(100−%); o resto usa a tabela.
+// Sem max_velas: % sobre o combo inteiro.
+export function avaliarPrecoCupom(opts: {
+  qtd: number;
+  percentual: number;
+  maxVelas?: number | null;
+  unitarioCentavos?: number;
+}): AvaliacaoCupomPreco | null {
+  const qtd = opts.qtd;
+  const percentual = opts.percentual;
+  const unitario = opts.unitarioCentavos ?? 6000;
+  if (!Number.isInteger(qtd) || qtd < 1 || qtd > 99) return null;
+  if (!Number.isInteger(percentual) || percentual < 1 || percentual > 100) return null;
+  if (!Number.isInteger(unitario) || unitario < 1) return null;
+
+  const combo = calcularPrecoCentavos(qtd);
+  const maxVelas = opts.maxVelas == null ? null : opts.maxVelas;
+  if (maxVelas != null) {
+    if (!Number.isInteger(maxVelas) || maxVelas < 1 || maxVelas > 99) return null;
+    const n = Math.min(maxVelas, qtd);
+    const restantes = qtd - n;
+    let unitarioDesc = Math.floor((unitario * (100 - percentual)) / 100);
+    if (unitarioDesc < 0) unitarioDesc = 0;
+    let produtos = n * unitarioDesc + calcularPrecoCentavos(restantes);
+    if (produtos < 0) produtos = 0;
+    if (produtos > combo) produtos = combo;
+    return {
+      combo_centavos: combo,
+      produtos_centavos: produtos,
+      desconto_centavos: combo - produtos,
+      velas_cupom: n,
+      velas_restantes: restantes,
+      unitario_com_desconto_centavos: unitarioDesc,
+      restantes_centavos: calcularPrecoCentavos(restantes),
+    };
+  }
+
+  const desconto = descontoCupomCentavos(combo, percentual);
+  return {
+    combo_centavos: combo,
+    produtos_centavos: combo - desconto,
+    desconto_centavos: desconto,
+    velas_cupom: qtd,
+    velas_restantes: 0,
+    unitario_com_desconto_centavos: 0,
+    restantes_centavos: 0,
+  };
 }
 
 export function normalizarCupomCodigo(valor: unknown): string | null {

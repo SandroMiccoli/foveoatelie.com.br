@@ -7,7 +7,8 @@
 --
 -- O que entra:
 --   * public.cupons: código único (case-insensitive), percentual 1–100,
---     max_usos opcional, usos, expira_em, um_por_cliente, ativo.
+--     max_usos opcional, max_velas opcional (N velas saem do combo),
+--     usos, expira_em, um_por_cliente, ativo.
 --   * pedidos.cupom_id / cupom_codigo / cupom_desconto_centavos.
 --   * private.avaliar_cupom: valida e calcula o desconto sobre o valor
 --     das velas (já com combo). Conta pedidos pendentes vigentes no
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS public.cupons (
   codigo text NOT NULL,
   percentual integer NOT NULL,
   max_usos integer,
+  max_velas integer,
   usos integer NOT NULL DEFAULT 0,
   expira_em timestamptz,
   um_por_cliente boolean NOT NULL DEFAULT false,
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.cupons (
   CONSTRAINT cupons_codigo_fmt CHECK (codigo ~ '^[A-Z0-9][A-Z0-9_-]{1,39}$'),
   CONSTRAINT cupons_percentual_check CHECK (percentual BETWEEN 1 AND 100),
   CONSTRAINT cupons_max_usos_check CHECK (max_usos IS NULL OR max_usos >= 1),
+  CONSTRAINT cupons_max_velas_check CHECK (max_velas IS NULL OR max_velas BETWEEN 1 AND 99),
   CONSTRAINT cupons_usos_check CHECK (usos >= 0),
   CONSTRAINT cupons_usos_vs_max CHECK (max_usos IS NULL OR usos <= max_usos)
 );
@@ -52,10 +55,13 @@ COMMENT ON COLUMN public.cupons.codigo IS
   'Código em maiúsculas. A unicidade é case-insensitive.';
 
 COMMENT ON COLUMN public.cupons.percentual IS
-  '1 a 100. 100 zera as velas; o frete continua cobrado.';
+  '1 a 100. Com max_velas nulo, aplica sobre o combo inteiro. Frete nunca entra.';
 
 COMMENT ON COLUMN public.cupons.max_usos IS
   'Teto global de usos confirmados. Nulo = sem teto.';
+
+COMMENT ON COLUMN public.cupons.max_velas IS
+  'Até N velas saem do combo: cada uma fica unitário × (100−%). O restante usa calcular_preco_centavos só nessa quantidade. Nulo = % sobre o combo inteiro.';
 
 COMMENT ON COLUMN public.cupons.usos IS
   'Usos confirmados (pedido pago). Carrinho abandonado não conta.';
@@ -155,12 +161,16 @@ $fn$;
 
 REVOKE ALL ON FUNCTION private.cupom_status_consumiu(text) FROM PUBLIC;
 
--- Avalia o cupom sobre o valor das velas (combo). p_travar = true trava a
--- linha do cupom (reservar_pedido). Pedidos pendentes vigentes contam no
--- teto sem incrementar usos.
+-- Avalia o cupom. p_produtos_centavos = combo da sacola inteira.
+-- p_qtd = quantidade de velas. Com max_velas, N velas saem do combo
+-- (cada uma a unitário×(100−%)); o resto usa calcular_preco_centavos.
+-- p_travar = true trava a linha (reservar_pedido).
+DROP FUNCTION IF EXISTS private.avaliar_cupom(text, integer, text, text, boolean, uuid);
+
 CREATE OR REPLACE FUNCTION private.avaliar_cupom(
   p_codigo text,
   p_produtos_centavos integer,
+  p_qtd integer,
   p_email text,
   p_cpf text,
   p_travar boolean DEFAULT false,
@@ -178,6 +188,11 @@ DECLARE
   cpf text;
   ocupados integer;
   desconto integer;
+  unitario integer;
+  n integer;
+  restantes integer;
+  unitario_desc integer;
+  produtos integer;
 BEGIN
   codigo := private.normalizar_cupom_codigo(p_codigo);
   IF codigo IS NULL OR codigo !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
@@ -185,6 +200,9 @@ BEGIN
   END IF;
 
   IF p_produtos_centavos IS NULL OR p_produtos_centavos < 0 THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'pedido_invalido');
+  END IF;
+  IF p_qtd IS NULL OR p_qtd < 1 OR p_qtd > 99 THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'pedido_invalido');
   END IF;
 
@@ -259,12 +277,37 @@ BEGIN
     END IF;
   END IF;
 
-  desconto := (p_produtos_centavos * cup.percentual) / 100;
-  IF desconto < 0 THEN
-    desconto := 0;
-  END IF;
-  IF desconto > p_produtos_centavos THEN
-    desconto := p_produtos_centavos;
+  SELECT COALESCE(MAX(p.preco_unitario_centavos), 6000)
+  INTO unitario
+  FROM public.produtos AS p
+  WHERE p.ativo;
+
+  IF cup.max_velas IS NOT NULL THEN
+    -- N velas saem do combo; cada uma paga o preço cheio com o % do cupom.
+    -- O restante usa a tabela de combo só nessa quantidade.
+    n := LEAST(cup.max_velas, p_qtd);
+    restantes := p_qtd - n;
+    unitario_desc := (unitario * (100 - cup.percentual)) / 100;
+    IF unitario_desc < 0 THEN
+      unitario_desc := 0;
+    END IF;
+    produtos := n * unitario_desc + public.calcular_preco_centavos(restantes);
+    IF produtos < 0 THEN
+      produtos := 0;
+    END IF;
+    IF produtos > p_produtos_centavos THEN
+      produtos := p_produtos_centavos;
+    END IF;
+    desconto := p_produtos_centavos - produtos;
+  ELSE
+    desconto := (p_produtos_centavos * cup.percentual) / 100;
+    IF desconto < 0 THEN
+      desconto := 0;
+    END IF;
+    IF desconto > p_produtos_centavos THEN
+      desconto := p_produtos_centavos;
+    END IF;
+    produtos := p_produtos_centavos - desconto;
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -272,14 +315,15 @@ BEGIN
     'cupom_id', cup.id,
     'codigo', cup.codigo,
     'percentual', cup.percentual,
+    'max_velas', cup.max_velas,
     'desconto_centavos', desconto,
-    'produtos_centavos', p_produtos_centavos - desconto
+    'produtos_centavos', produtos
   );
 END;
 $fn$;
 
-REVOKE ALL ON FUNCTION private.avaliar_cupom(text, integer, text, text, boolean, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION private.avaliar_cupom(text, integer, text, text, boolean, uuid) TO service_role;
+REVOKE ALL ON FUNCTION private.avaliar_cupom(text, integer, integer, text, text, boolean, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.avaliar_cupom(text, integer, integer, text, text, boolean, uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION private.consumir_uso_cupom(p_cupom_id uuid)
 RETURNS jsonb
@@ -577,7 +621,7 @@ BEGIN
   produtos := combo;
 
   IF cupom_codigo IS NOT NULL THEN
-    cupom_eval := private.avaliar_cupom(cupom_codigo, combo, email, cpf, true, NULL);
+    cupom_eval := private.avaliar_cupom(cupom_codigo, combo, qtd_total, email, cpf, true, NULL);
     IF cupom_eval->>'ok' <> 'true' THEN
       RETURN pg_catalog.jsonb_build_object(
         'ok', false,
@@ -1173,7 +1217,7 @@ BEGIN
   END IF;
 
   combo := public.calcular_preco_centavos(qtd_total);
-  avaliacao := private.avaliar_cupom(codigo, combo, email, cpf, false, NULL);
+  avaliacao := private.avaliar_cupom(codigo, combo, qtd_total, email, cpf, false, NULL);
   IF avaliacao->>'ok' <> 'true' THEN
     RETURN avaliacao;
   END IF;
@@ -1195,6 +1239,7 @@ CREATE OR REPLACE FUNCTION public.admin_criar_cupom(
   p_codigo text,
   p_percentual integer,
   p_max_usos integer DEFAULT NULL,
+  p_max_velas integer DEFAULT NULL,
   p_expira_em timestamptz DEFAULT NULL,
   p_um_por_cliente boolean DEFAULT false,
   p_ativo boolean DEFAULT true
@@ -1222,14 +1267,18 @@ BEGIN
   IF p_max_usos IS NOT NULL AND p_max_usos < 1 THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'max_usos');
   END IF;
+  IF p_max_velas IS NOT NULL AND (p_max_velas < 1 OR p_max_velas > 99) THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'max_velas');
+  END IF;
 
   BEGIN
     INSERT INTO public.cupons (
-      codigo, percentual, max_usos, expira_em, um_por_cliente, ativo
+      codigo, percentual, max_usos, max_velas, expira_em, um_por_cliente, ativo
     ) VALUES (
       codigo,
       p_percentual,
       p_max_usos,
+      p_max_velas,
       p_expira_em,
       COALESCE(p_um_por_cliente, false),
       COALESCE(p_ativo, true)
@@ -1250,6 +1299,8 @@ CREATE OR REPLACE FUNCTION public.admin_atualizar_cupom(
   p_percentual integer DEFAULT NULL,
   p_max_usos integer DEFAULT NULL,
   p_limpar_max_usos boolean DEFAULT false,
+  p_max_velas integer DEFAULT NULL,
+  p_limpar_max_velas boolean DEFAULT false,
   p_expira_em timestamptz DEFAULT NULL,
   p_limpar_expira_em boolean DEFAULT false,
   p_um_por_cliente boolean DEFAULT NULL,
@@ -1264,6 +1315,7 @@ DECLARE
   cup public.cupons%ROWTYPE;
   codigo text;
   max_usos integer;
+  max_velas integer;
   expira timestamptz;
 BEGIN
   IF NOT (SELECT public.is_admin()) THEN
@@ -1301,6 +1353,17 @@ BEGIN
     max_usos := cup.max_usos;
   END IF;
 
+  IF p_limpar_max_velas THEN
+    max_velas := NULL;
+  ELSIF p_max_velas IS NOT NULL THEN
+    IF p_max_velas < 1 OR p_max_velas > 99 THEN
+      RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'max_velas');
+    END IF;
+    max_velas := p_max_velas;
+  ELSE
+    max_velas := cup.max_velas;
+  END IF;
+
   IF p_limpar_expira_em THEN
     expira := NULL;
   ELSIF p_expira_em IS NOT NULL THEN
@@ -1314,6 +1377,7 @@ BEGIN
     SET codigo = codigo,
         percentual = COALESCE(p_percentual, percentual),
         max_usos = max_usos,
+        max_velas = max_velas,
         expira_em = expira,
         um_por_cliente = COALESCE(p_um_por_cliente, um_por_cliente),
         ativo = COALESCE(p_ativo, ativo),
@@ -1328,10 +1392,10 @@ BEGIN
 END;
 $fn$;
 
-REVOKE ALL ON FUNCTION public.admin_criar_cupom(text, integer, integer, timestamptz, boolean, boolean) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.admin_atualizar_cupom(uuid, text, integer, integer, boolean, timestamptz, boolean, boolean, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_criar_cupom(text, integer, integer, timestamptz, boolean, boolean) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_atualizar_cupom(uuid, text, integer, integer, boolean, timestamptz, boolean, boolean, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_criar_cupom(text, integer, integer, integer, timestamptz, boolean, boolean) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_atualizar_cupom(uuid, text, integer, integer, boolean, integer, boolean, timestamptz, boolean, boolean, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_criar_cupom(text, integer, integer, integer, timestamptz, boolean, boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_atualizar_cupom(uuid, text, integer, integer, boolean, integer, boolean, timestamptz, boolean, boolean, boolean) TO authenticated;
 
 -- ── wrappers públicos (service_role via PostgREST) ─────────────────────
 
