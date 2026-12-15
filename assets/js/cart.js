@@ -559,13 +559,40 @@ window.FoveoCart = (function () {
     return true;
   }
 
-  // Desconto do cupom: só o valor devolvido por validar-cupom (não recalcula).
+  // Desconto do cupom: só o valor devolvido por validar-cupom (não recalcula o total).
   function descontoCupomServidor(totalProdutos) {
     if (!cupomAplicado) return 0;
     var desconto = Math.round(Number(cupomAplicado.desconto_centavos)) || 0;
     if (desconto < 0) return 0;
     if (typeof totalProdutos === "number" && desconto > totalProdutos) return totalProdutos;
     return desconto;
+  }
+
+  // Linhas verdes: com max_velas, cupom = N×(unitário − unitário%); combo = resto.
+  function linhasDescontoVisiveis(subtotal, descontoComboFull, totalProdutos) {
+    var lib = window.FoveoCupomDesconto;
+    var cupomServidor = descontoCupomServidor(totalProdutos);
+    var produtos = Math.max(0, totalProdutos - cupomServidor);
+    var qtd = 0;
+    estadoAtual.itens.forEach(function (item) {
+      if (!item.esgotado) qtd += item.qtd;
+    });
+    if (!lib || typeof lib.linhasDescontoExibicao !== "function") {
+      return {
+        combo_centavos: cupomServidor > 0 ? Math.max(0, (subtotal - produtos) - cupomServidor) : descontoComboFull,
+        cupom_centavos: cupomServidor
+      };
+    }
+    return lib.linhasDescontoExibicao({
+      qtd: qtd,
+      unitarioCentavos: PRECO_UNITARIO_PADRAO,
+      percentual: cupomAplicado ? cupomAplicado.percentual : 0,
+      maxVelas: cupomAplicado ? cupomAplicado.max_velas : null,
+      subtotalCentavos: subtotal,
+      descontoComboFullCentavos: descontoComboFull,
+      descontoCupomServidorCentavos: cupomServidor,
+      produtosCentavos: produtos
+    });
   }
 
   function totalComFreteDe(totalProdutos) {
@@ -596,21 +623,25 @@ window.FoveoCart = (function () {
   function desenharTotais(subtotal, desconto, totalProdutos, temAlgoAComprar) {
     dom.foot.hidden = !temAlgoAComprar;
     dom.subtotal.textContent = formatarBRL(subtotal);
-    if (desconto > 0) {
+
+    var linhas = linhasDescontoVisiveis(subtotal, desconto, totalProdutos);
+    var comboVisivel = linhas.combo_centavos || 0;
+    var cupomVisivel = linhas.cupom_centavos || 0;
+
+    if (comboVisivel > 0) {
       dom.discountRow.hidden = false;
-      dom.discount.textContent = "– " + formatarBRL(desconto);
+      dom.discount.textContent = "– " + formatarBRL(comboVisivel);
     } else {
       dom.discountRow.hidden = true;
     }
 
-    var cupomDesconto = descontoCupomServidor(totalProdutos);
     if (dom.cupomDiscountRow && dom.cupomDiscount) {
-      if (cupomDesconto > 0 && cupomAplicado) {
+      if (cupomVisivel > 0 && cupomAplicado) {
         dom.cupomDiscountRow.hidden = false;
         if (dom.cupomDiscountLabel) {
           dom.cupomDiscountLabel.textContent = "Cupom " + cupomAplicado.codigo;
         }
-        dom.cupomDiscount.textContent = "– " + formatarBRL(cupomDesconto);
+        dom.cupomDiscount.textContent = "– " + formatarBRL(cupomVisivel);
       } else {
         dom.cupomDiscountRow.hidden = true;
       }
