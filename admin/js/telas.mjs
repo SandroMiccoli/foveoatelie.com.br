@@ -4,9 +4,12 @@ import {
   METRICA_VELAS,
   descreverPonto,
   formatarCpf,
+  dataCampoDeIso,
   formatarData,
   formatarDataCurta,
   formatarPreco,
+  resumoCupons,
+  rotuloDescontoCupom,
   formatarQuantidadeMovimento,
   descreverTelefone,
   formatarVelas,
@@ -1448,6 +1451,250 @@ export function paginaAvisos(estado) {
   return el("div", { class: "pagina pagina-avisos" }, [
     titulo("Avisos"),
     el("div", { id: "regiao-avisos" }, [mioloAvisos(estado)]),
+  ]);
+}
+
+function textoUsosCupom(cupom) {
+  if (cupom.max_usos == null) return String(cupom.usos) + " / ∞";
+  return String(cupom.usos) + " / " + String(cupom.max_usos);
+}
+
+function textoExpiraCupom(cupom) {
+  if (!cupom.expira_em) return "Sem validade";
+  const data = formatarDataCurta(cupom.expira_em);
+  return data && data.texto ? data.texto : "Sem validade";
+}
+
+function linhaCupom(cupom) {
+  const situacao = cupom.ativo ? "Ativo" : "Inativo";
+  return {
+    codigo: el("span", { class: "codigo", text: cupom.codigo }),
+    desconto: rotuloDescontoCupom(cupom.percentual, cupom.max_velas),
+    usos: textoUsosCupom(cupom),
+    expira: textoExpiraCupom(cupom),
+    regra: cupom.um_por_cliente ? "1 por cliente" : "Livre",
+    situacao,
+    ativo: cupom.ativo,
+  };
+}
+
+function tabelaCupons(cupons, abertoId) {
+  const corpo = cupons.map((cupom) => {
+    const linha = linhaCupom(cupom);
+    return el("tr", {
+      class: cupom.id === abertoId ? "cupom-linha aberta" : "cupom-linha",
+      "data-cupom": cupom.id,
+      tabindex: "0",
+    }, [
+      el("td", { "data-campo": "codigo" }, [linha.codigo]),
+      el("td", { "data-campo": "desconto", text: linha.desconto }),
+      el("td", { "data-campo": "usos", text: linha.usos }),
+      el("td", { "data-campo": "expira", text: linha.expira }),
+      el("td", { "data-campo": "regra", text: linha.regra }),
+      el("td", {
+        "data-campo": "situacao",
+        class: linha.ativo ? "cupom-ativo" : "cupom-inativo",
+        text: linha.situacao,
+      }),
+    ]);
+  });
+  const cards = cupons.map((cupom) => {
+    const linha = linhaCupom(cupom);
+    return el("li", {}, [
+      el("article", {
+        class: cupom.id === abertoId
+          ? "pedido cupom-card aberta"
+          : (linha.ativo ? "pedido cupom-card" : "pedido cupom-card inativo"),
+        "data-cupom": cupom.id,
+        tabindex: "0",
+      }, [
+        el("p", { class: "cupom-meta" }, [
+          linha.codigo,
+          el("span", { class: linha.ativo ? "cupom-ativo" : "cupom-inativo", text: linha.situacao }),
+        ]),
+        el("p", { class: "cupom-detalhe", text: linha.desconto + " · " + linha.usos + " · " + linha.regra }),
+        el("p", { class: "cupom-detalhe", text: linha.expira }),
+      ]),
+    ]);
+  });
+  return el("div", { class: "lista-cupons" }, [
+    el("div", { class: "rolagem so-larga" }, [
+      el("table", {}, [
+        el("caption", { class: "sr-only", text: "Cupons de desconto." }),
+        el("thead", {}, [
+          el("tr", {}, [
+            el("th", { scope: "col", text: "Código" }),
+            el("th", { scope: "col", text: "Desconto" }),
+            el("th", { scope: "col", text: "Usos" }),
+            el("th", { scope: "col", text: "Validade" }),
+            el("th", { scope: "col", text: "Regra" }),
+            el("th", { scope: "col", text: "Situação" }),
+          ]),
+        ]),
+        el("tbody", {}, corpo),
+      ]),
+    ]),
+    el("ol", { class: "pedidos-pilha so-estreita" }, cards),
+  ]);
+}
+
+function formularioCupom(estado) {
+  const cupom = estado.cupom;
+  const novo = !cupom;
+  const salvando = estado.salvando === true;
+  return el("aside", {
+    class: "detalhe",
+    "aria-labelledby": "cupom-titulo",
+  }, [
+    el("div", { class: "detalhe-topo" }, [
+      el("h2", { id: "cupom-titulo", text: novo ? "Novo cupom" : "Editar cupom" }),
+      el("button", {
+        type: "button",
+        class: "botao-texto",
+        "data-fechar-cupom": "1",
+        text: "Fechar",
+      }),
+    ]),
+    el("form", {
+      id: "form-cupom",
+      class: "form-estoque form-cupom",
+      "data-cupom-id": cupom ? cupom.id : "",
+    }, [
+      el("label", { for: "cupom-codigo", text: "Código" }),
+      el("input", {
+        id: "cupom-codigo",
+        name: "codigo",
+        type: "text",
+        maxlength: "40",
+        autocomplete: "off",
+        spellcheck: "false",
+        required: "true",
+        value: cupom ? cupom.codigo : "",
+      }),
+      el("label", { for: "cupom-percentual", text: "Desconto (%)" }),
+      el("input", {
+        id: "cupom-percentual",
+        name: "percentual",
+        type: "number",
+        min: "1",
+        max: "100",
+        step: "1",
+        required: "true",
+        value: cupom ? String(cupom.percentual) : "100",
+      }),
+      el("label", { for: "cupom-max-velas", text: "Máximo de velas com desconto (opcional)" }),
+      el("input", {
+        id: "cupom-max-velas",
+        name: "max_velas",
+        type: "number",
+        min: "1",
+        max: "99",
+        step: "1",
+        value: cupom && cupom.max_velas != null ? String(cupom.max_velas) : "",
+      }),
+      el("p", {
+        class: "form-nota",
+        text: "Ex.: 100% em até 1 vela tira 1 unidade do combo (fica grátis) e as demais seguem a tabela normal. Vazio aplica o percentual sobre o combo inteiro.",
+      }),
+      el("label", { for: "cupom-max-usos", text: "Máximo de usos do cupom (opcional)" }),
+      el("input", {
+        id: "cupom-max-usos",
+        name: "max_usos",
+        type: "number",
+        min: "1",
+        step: "1",
+        value: cupom && cupom.max_usos != null ? String(cupom.max_usos) : "",
+      }),
+      el("label", { for: "cupom-expira", text: "Validade (opcional)" }),
+      el("input", {
+        id: "cupom-expira",
+        name: "expira_em",
+        type: "date",
+        value: cupom ? dataCampoDeIso(cupom.expira_em) : "",
+      }),
+      el("label", { class: "campo-check", for: "cupom-um-por-cliente" }, [
+        el("input", {
+          id: "cupom-um-por-cliente",
+          name: "um_por_cliente",
+          type: "checkbox",
+          checked: cupom ? cupom.um_por_cliente : false,
+        }),
+        el("span", { text: "Um uso por cliente (e-mail ou CPF)" }),
+      ]),
+      el("label", { class: "campo-check", for: "cupom-ativo" }, [
+        el("input", {
+          id: "cupom-ativo",
+          name: "ativo",
+          type: "checkbox",
+          checked: cupom ? cupom.ativo : true,
+        }),
+        el("span", { text: "Ativo" }),
+      ]),
+      cupom
+        ? el("p", {
+          class: "form-nota",
+          text: "Usos confirmados: " + String(cupom.usos) + ". Só sobem quando o pedido é pago.",
+        })
+        : el("p", {
+          class: "form-nota",
+          text: "O desconto vale só nas velas. Frete nunca entra no cupom.",
+        }),
+      estado.aviso
+        ? el("p", { class: "aviso", role: "alert", text: estado.aviso })
+        : null,
+      el("button", {
+        class: "botao",
+        type: "submit",
+        disabled: salvando ? "true" : null,
+        text: salvando ? "Salvando…" : (novo ? "Criar cupom" : "Salvar"),
+      }),
+    ]),
+  ]);
+}
+
+export function mioloCupons(estado) {
+  if (estado.tipo === "carregando") return esqueleto("Carregando os cupons.");
+  if (estado.tipo === "erro") return avisoErro(estado.mensagem, "cupons");
+  const lista = estado.cupons || [];
+  const listaNode = lista.length
+    ? el("div", {}, [
+      el("p", { class: "resumo", text: resumoCupons(lista) }),
+      tabelaCupons(lista, estado.cupom && estado.cupom.id ? estado.cupom.id : ""),
+    ])
+    : el("p", { class: "vazio", text: "Nenhum cupom ainda. Crie o primeiro para as promoções." });
+
+  const acoes = el("div", { class: "acoes-topo" }, [
+    el("button", {
+      type: "button",
+      class: "botao",
+      "data-novo-cupom": "1",
+      text: "Novo cupom",
+    }),
+  ]);
+
+  const miolo = el("div", {}, [
+    acoes,
+    estado.avisoLista ? el("p", { class: "aviso", role: "alert", text: estado.avisoLista }) : null,
+    listaNode,
+  ]);
+
+  if (!estado.editando) return miolo;
+  return el("div", { class: estado.cupom || estado.novo ? "pedidos-com-detalhe" : "pedidos-so-lista" }, [
+    miolo,
+    el("div", { class: "detalhe-camada", "data-fechar-fundo": "cupom" }, [
+      formularioCupom({
+        cupom: estado.novo ? null : estado.cupom,
+        salvando: estado.salvando,
+        aviso: estado.aviso,
+      }),
+    ]),
+  ]);
+}
+
+export function paginaCupons(estado) {
+  return el("div", { class: "pagina pagina-cupons" }, [
+    titulo("Cupons"),
+    el("div", { id: "regiao-cupons" }, [mioloCupons(estado)]),
   ]);
 }
 

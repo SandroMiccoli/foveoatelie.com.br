@@ -2019,6 +2019,73 @@ td[data-campo="total"] {
   text-transform: none;
 }
 
+.acoes-topo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.form-cupom {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.form-cupom .campo-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--paper);
+}
+
+.form-cupom .campo-check input {
+  margin-top: 0.2rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--copper);
+}
+
+.lista-cupons table .codigo {
+  letter-spacing: 0.04em;
+}
+
+.cupom-linha.aberta,
+.cupom-card.aberta {
+  outline: 1px solid var(--copper);
+}
+
+.cupom-linha,
+.cupom-card {
+  cursor: pointer;
+}
+
+.cupom-ativo {
+  color: var(--paper);
+}
+
+.cupom-inativo {
+  color: var(--paper-dim);
+}
+
+.cupom-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+}
+
+.cupom-detalhe {
+  margin: 0;
+  color: var(--paper-dim);
+  font-size: 0.875rem;
+}
+
 .movimento h3 {
   font-family: var(--sans);
   font-size: 1rem;

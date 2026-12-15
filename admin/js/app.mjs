@@ -67,6 +67,11 @@ import {
   filtrarClientes,
   juntarEstoque,
   listarAvisos,
+  listarCupons,
+  criarCupom,
+  atualizarCupom,
+  mensagemDeCupom,
+  isoFimDoDiaSp,
   listarRespostas,
   marcarRespostaTeste,
   apagarResposta,
@@ -126,7 +131,7 @@ import {
   totalVelasRascunho,
   validarVendaManual,
 } from "./painel.mjs";
-import { mioloAvisos, mioloClientes, mioloEmbalar, mioloEstoque, mioloInicio, mioloMovimentos, mioloRespostas, paginaAvisos, paginaClientes, paginaEmbalar, paginaEstoque, paginaInicio, paginaMovimentos, paginaRespostas } from "./telas.mjs";
+import { mioloAvisos, mioloClientes, mioloCupons, mioloEmbalar, mioloEstoque, mioloInicio, mioloMovimentos, mioloRespostas, paginaAvisos, paginaClientes, paginaCupons, paginaEmbalar, paginaEstoque, paginaInicio, paginaMovimentos, paginaRespostas } from "./telas.mjs";
 
 const config = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
 const app = document.querySelector("#app");
@@ -198,6 +203,15 @@ let avisosMensagem = "";
 let avisosLista = [];
 let avisoAvisos = "";
 let avisoSalvandoId = "";
+let cargaCupons = 0;
+let cuponsTipo = "carregando";
+let cuponsMensagem = "";
+let cuponsLista = [];
+let cupomAbertoId = "";
+let cupomNovo = false;
+let cupomSalvando = false;
+let avisoCupom = "";
+let avisoCuponsLista = "";
 let velaAbertaId = "";
 let movimentosAbertos = [];
 let historicoEstoqueCarregando = false;
@@ -362,6 +376,7 @@ const ICONES = {
   movimentos: ["M4 7h10", "M4 12h10", "M4 17h6", "M15 15.5h5", "M17.5 13 20 15.5 17.5 18"],
   clientes: ["M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M5 20a7 7 0 0 1 14 0"],
   avisos: ["M6 9a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9", "M10 21a2 2 0 0 0 4 0"],
+  cupons: ["M4 9h16v10H4z", "M4 9l2.5-4h11L20 9", "M9 14h6"],
   respostas: ["M6 4h12a1 1 0 0 1 1 1v9H8l-3 3V5a1 1 0 0 1 1-1z", "M9 8h6", "M9 11h4"],
   sair: ["M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4", "M14 12H8", "M14 12l3-3", "M14 12l3 3"],
   fixar: ["M12 3v7", "M8.5 7.5h7", "M9 10.5 12 21l3-10.5"],
@@ -471,6 +486,7 @@ function casca() {
     ["/movimentos", "Movimentos", "movimentos"],
     ["/clientes", "Clientes", "clientes"],
     ["/avisos", "Avisos", "avisos"],
+    ["/cupons", "Cupons", "cupons"],
     ["/respostas", "Respostas", "respostas"],
   ].map(([href, nome, chave]) => {
     const a = el("a", {
@@ -549,11 +565,14 @@ function limparSobrepostos() {
   rascunhoSaidaMotivo = "";
   rascunhoSaidaPara = "";
   rascunhoSaidaObs = "";
+  cupomNovo = false;
+  cupomAbertoId = "";
+  avisoCupom = "";
   document.body.classList.remove("detalhe-aberto");
 }
 
 function sincronizarSobreposto() {
-  const aberto = Boolean(pedidoAbertoId || velaAbertaId || clienteAbertoChave);
+  const aberto = Boolean(pedidoAbertoId || velaAbertaId || clienteAbertoChave || cupomNovo || cupomAbertoId);
   document.body.classList.toggle("detalhe-aberto", aberto);
 }
 
@@ -969,6 +988,15 @@ function painelDetalhe(pedido) {
       campoDetalhe("Velas", tracoOu(formatarVelas(pedido.itens))),
       campoDetalhe("Subtotal", tracoOu(formatarPreco(pedido.subtotal_centavos))),
       campoDetalhe("Desconto do combo", tracoOu(formatarPreco(pedido.desconto_centavos))),
+      pedido.cupom_codigo
+        ? campoDetalhe("Cupom", pedido.cupom_codigo)
+        : null,
+      pedido.cupom_desconto_centavos > 0
+        ? campoDetalhe("Desconto do cupom", tracoOu(formatarPreco(pedido.cupom_desconto_centavos)))
+        : null,
+      pedido.cupom_revisao
+        ? campoDetalhe("Revisão do cupom", "Sim: conferir usos e notas internas")
+        : null,
       campoDetalhe("Frete", tracoOu(formatarPreco(pedido.frete_centavos))),
       campoDetalhe("Total", tracoOu(formatarPreco(pedido.total_centavos))),
       campoDetalhe("Pagamento", tracoOu(pedido.forma_pagamento)),
@@ -1587,6 +1615,7 @@ function pintarRegiao() {
   else if (caminho === "/embalar") pintarRegiaoEmbalar();
   else if (caminho === "/clientes") pintarRegiaoClientes();
   else if (caminho === "/avisos") pintarRegiaoAvisos();
+  else if (caminho === "/cupons") pintarRegiaoCupons();
 }
 
 function renderPedidos() {
@@ -2050,6 +2079,163 @@ async function carregarAvisos() {
   avisosLista = resposta.linhas;
   avisosTipo = "pronto";
   pintarRegiaoAvisos();
+}
+
+function estadoCupons() {
+  const cupom = cupomAbertoId
+    ? cuponsLista.find((item) => item.id === cupomAbertoId) || null
+    : null;
+  return {
+    tipo: cuponsTipo,
+    mensagem: cuponsMensagem,
+    cupons: cuponsLista,
+    editando: cupomNovo || !!cupomAbertoId,
+    novo: cupomNovo,
+    cupom,
+    salvando: cupomSalvando,
+    aviso: avisoCupom,
+    avisoLista: avisoCuponsLista,
+  };
+}
+
+function pintarRegiaoCupons() {
+  const regiao = document.getElementById("regiao-cupons");
+  if (!regiao) return;
+  regiao.replaceChildren(mioloCupons(estadoCupons()));
+}
+
+function fecharCupom() {
+  cupomAbertoId = "";
+  cupomNovo = false;
+  avisoCupom = "";
+  pintarRegiaoCupons();
+}
+
+function abrirCupom(id) {
+  cupomNovo = false;
+  cupomAbertoId = id || "";
+  avisoCupom = "";
+  pintarRegiaoCupons();
+  const campo = document.getElementById("cupom-codigo");
+  if (campo) campo.focus();
+}
+
+function abrirNovoCupom() {
+  cupomAbertoId = "";
+  cupomNovo = true;
+  avisoCupom = "";
+  pintarRegiaoCupons();
+  const campo = document.getElementById("cupom-codigo");
+  if (campo) campo.focus();
+}
+
+async function carregarCupons() {
+  const id = ++cargaCupons;
+  cuponsTipo = "carregando";
+  let resposta = await listarCupons(config, sessao.access_token, fetch);
+  if (id !== cargaCupons || caminhoAgora() !== "/cupons") return;
+  const seguiu = await renovarSePreciso(resposta);
+  if (seguiu === "saiu" || id !== cargaCupons || caminhoAgora() !== "/cupons") return;
+  if (seguiu === "renovou") {
+    resposta = await listarCupons(config, sessao.access_token, fetch);
+    if (id !== cargaCupons || caminhoAgora() !== "/cupons") return;
+  }
+  if (!resposta.ok) {
+    cuponsTipo = "erro";
+    cuponsMensagem = resposta.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeLeitura(resposta.status, resposta.body, "dos cupons");
+    pintarRegiaoCupons();
+    const alerta = document.querySelector("#regiao-cupons [role=alert]");
+    if (alerta) alerta.focus();
+    return;
+  }
+  cuponsLista = resposta.linhas;
+  if (cupomAbertoId && !cuponsLista.some((item) => item.id === cupomAbertoId)) {
+    cupomAbertoId = "";
+  }
+  cuponsTipo = "pronto";
+  pintarRegiaoCupons();
+}
+
+function lerFormularioCupom(form) {
+  const codigo = String(form.codigo && form.codigo.value || "").trim().toUpperCase();
+  const percentual = Number(form.percentual && form.percentual.value);
+  const maxUsosBruto = String(form.max_usos && form.max_usos.value || "").trim();
+  const maxVelasBruto = String(form.max_velas && form.max_velas.value || "").trim();
+  const expiraBruto = String(form.expira_em && form.expira_em.value || "").trim();
+  const maxUsos = maxUsosBruto === "" ? null : Number(maxUsosBruto);
+  const maxVelas = maxVelasBruto === "" ? null : Number(maxVelasBruto);
+  const expira = expiraBruto ? isoFimDoDiaSp(expiraBruto) : null;
+  if (expiraBruto && !expira) return { ok: false, erro: "expira" };
+  if (!codigo) return { ok: false, erro: "codigo" };
+  if (!Number.isInteger(percentual) || percentual < 1 || percentual > 100) {
+    return { ok: false, erro: "percentual" };
+  }
+  if (maxUsos != null && (!Number.isInteger(maxUsos) || maxUsos < 1)) {
+    return { ok: false, erro: "max_usos" };
+  }
+  if (maxVelas != null && (!Number.isInteger(maxVelas) || maxVelas < 1 || maxVelas > 99)) {
+    return { ok: false, erro: "max_velas" };
+  }
+  return {
+    ok: true,
+    codigo,
+    percentual,
+    max_usos: maxUsos,
+    max_velas: maxVelas,
+    limpar_max_usos: maxUsosBruto === "",
+    limpar_max_velas: maxVelasBruto === "",
+    expira_em: expira,
+    limpar_expira_em: expiraBruto === "",
+    um_por_cliente: !!(form.um_por_cliente && form.um_por_cliente.checked),
+    ativo: !!(form.ativo && form.ativo.checked),
+  };
+}
+
+async function salvarCupom(form) {
+  const lido = lerFormularioCupom(form);
+  if (!lido.ok) {
+    avisoCupom = lido.erro === "expira"
+      ? "Confira a data de validade."
+      : mensagemDeCupom(lido.erro);
+    pintarRegiaoCupons();
+    return;
+  }
+  cupomSalvando = true;
+  avisoCupom = "";
+  pintarRegiaoCupons();
+  const idForm = form.getAttribute("data-cupom-id") || "";
+  let resultado;
+  if (idForm) {
+    resultado = await atualizarCupom(config, sessao.access_token, { id: idForm, ...lido }, fetch);
+  } else {
+    resultado = await criarCupom(config, sessao.access_token, lido, fetch);
+  }
+  const seguiu = await renovarSePreciso(resultado);
+  if (seguiu === "saiu") return;
+  if (seguiu === "renovou") {
+    if (idForm) {
+      resultado = await atualizarCupom(config, sessao.access_token, { id: idForm, ...lido }, fetch);
+    } else {
+      resultado = await criarCupom(config, sessao.access_token, lido, fetch);
+    }
+  }
+  cupomSalvando = false;
+  if (!resultado.ok || resultado.body?.ok === false) {
+    const erro = resultado.body && typeof resultado.body.erro === "string"
+      ? resultado.body.erro
+      : "";
+    avisoCupom = resultado.rede
+      ? "Não consegui falar com o servidor. Tente de novo."
+      : mensagemDeCupom(erro);
+    pintarRegiaoCupons();
+    return;
+  }
+  avisoCuponsLista = idForm ? "Cupom atualizado." : "Cupom criado.";
+  cupomNovo = false;
+  cupomAbertoId = typeof resultado.body?.id === "string" ? resultado.body.id : idForm;
+  await carregarCupons();
 }
 
 function periodoRespostas() {
@@ -2655,6 +2841,21 @@ function pintar() {
       avisoAvisos = "";
       pintarConteudo(paginaAvisos(estadoAvisos()), true);
       carregarAvisos();
+    }
+    return;
+  }
+
+  if (caminho === "/cupons") {
+    const regiao = document.getElementById("regiao-cupons");
+    if (!regiao || mudou) {
+      limparSobrepostos();
+      cuponsTipo = "carregando";
+      avisoCupom = "";
+      avisoCuponsLista = "";
+      cupomNovo = false;
+      cupomAbertoId = "";
+      pintarConteudo(paginaCupons(estadoCupons()), true);
+      carregarCupons();
     }
     return;
   }
@@ -3322,6 +3523,14 @@ app.addEventListener("click", (event) => {
       carregarAvisos();
       return;
     }
+    if (qual === "cupons") {
+      cuponsTipo = "carregando";
+      avisoCupom = "";
+      avisoCuponsLista = "";
+      pintarRegiaoCupons();
+      carregarCupons();
+      return;
+    }
     if (qual === "respostas") {
       respostasTipo = "carregando";
       respostasAviso = "";
@@ -3529,11 +3738,30 @@ app.addEventListener("click", (event) => {
     fecharCliente();
     return;
   }
+  const novoCupom = event.target.closest("[data-novo-cupom]");
+  if (novoCupom) {
+    event.preventDefault();
+    abrirNovoCupom();
+    return;
+  }
+  const fecharCupomBtn = event.target.closest("[data-fechar-cupom]");
+  if (fecharCupomBtn) {
+    event.preventDefault();
+    fecharCupom();
+    return;
+  }
+  const cupomLinha = event.target.closest("[data-cupom]");
+  if (cupomLinha && caminhoAgora() === "/cupons") {
+    event.preventDefault();
+    abrirCupom(cupomLinha.getAttribute("data-cupom"));
+    return;
+  }
   const fundo = event.target.closest("[data-fechar-fundo]");
   if (fundo && event.target === fundo) {
     const qual = fundo.getAttribute("data-fechar-fundo");
     if (qual === "vela") fecharVela();
     else if (qual === "cliente") fecharCliente();
+    else if (qual === "cupom") fecharCupom();
     else fecharDetalhe();
     return;
   }
@@ -3841,15 +4069,21 @@ app.addEventListener("keydown", (event) => {
       fecharVela();
       return;
     }
+    if (cupomNovo || cupomAbertoId) {
+      event.preventDefault();
+      fecharCupom();
+      return;
+    }
   }
   if (event.key !== "Enter" && event.key !== " ") return;
   if (event.target.closest("a[href]")) return;
-  const linha = event.target.closest("[data-pedido], [data-vela], [data-cliente], [data-dia]");
+  const linha = event.target.closest("[data-pedido], [data-vela], [data-cliente], [data-dia], [data-cupom]");
   if (!linha) return;
   event.preventDefault();
   if (linha.hasAttribute("data-pedido")) abrirPedido(linha.getAttribute("data-pedido"));
   else if (linha.hasAttribute("data-vela")) abrirVela(linha.getAttribute("data-vela"));
   else if (linha.hasAttribute("data-cliente")) abrirCliente(linha.getAttribute("data-cliente"));
+  else if (linha.hasAttribute("data-cupom")) abrirCupom(linha.getAttribute("data-cupom"));
   else if (linha.hasAttribute("data-dia")) {
     const dia = linha.getAttribute("data-dia");
     graficoDia = graficoDia === dia ? "" : dia;
@@ -3863,6 +4097,11 @@ app.addEventListener("submit", (event) => {
   if (form.id === "form-entrar") {
     event.preventDefault();
     enviarEntrada(form);
+    return;
+  }
+  if (form.id === "form-cupom") {
+    event.preventDefault();
+    salvarCupom(form);
     return;
   }
   if (form.id === "form-venda-manual") {

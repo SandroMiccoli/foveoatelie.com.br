@@ -68,6 +68,16 @@
   status = 301
 
 [[redirects]]
+  from = "/cupons"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/cupons/"
+  to = "/cupons"
+  status = 301
+
+[[redirects]]
   from = "/respostas"
   to = "/index.html"
   status = 200
