@@ -559,91 +559,17 @@ window.FoveoCart = (function () {
     return true;
   }
 
-  function unitarioDaSacola() {
-    var unitario = PRECO_UNITARIO_PADRAO;
-    Object.keys(carrinho).forEach(function (id) {
-      if ((carrinho[id] || 0) < 1) return;
-      var p = catalogo[id];
-      if (p && typeof p.precoUnitarioCentavos === "number" && p.precoUnitarioCentavos > 0) {
-        unitario = p.precoUnitarioCentavos;
-      }
-    });
-    return unitario;
+  // Desconto do cupom: só o valor devolvido por validar-cupom (não recalcula).
+  function descontoCupomServidor(totalProdutos) {
+    if (!cupomAplicado) return 0;
+    var desconto = Math.round(Number(cupomAplicado.desconto_centavos)) || 0;
+    if (desconto < 0) return 0;
+    if (typeof totalProdutos === "number" && desconto > totalProdutos) return totalProdutos;
+    return desconto;
   }
 
-  // Espelha avaliarPrecoCupom / private.avaliar_cupom (parte do preço).
-  function avaliarCupomLocal(qtd, percentual, maxVelas, unitario) {
-    var combo = precoTotal(qtd);
-    if (!cupomAplicado) {
-      return {
-        combo_centavos: combo,
-        produtos_centavos: combo,
-        desconto_centavos: 0,
-        velas_cupom: 0,
-        velas_restantes: qtd,
-        unitario_com_desconto_centavos: 0,
-        restantes_centavos: combo,
-        com_limite: false
-      };
-    }
-    if (maxVelas != null && isFinite(maxVelas) && maxVelas >= 1) {
-      var n = Math.min(maxVelas, qtd);
-      var restantes = qtd - n;
-      var unitarioDesc = Math.floor((unitario * (100 - percentual)) / 100);
-      if (unitarioDesc < 0) unitarioDesc = 0;
-      var produtos = n * unitarioDesc + precoTotal(restantes);
-      if (produtos < 0) produtos = 0;
-      if (produtos > combo) produtos = combo;
-      return {
-        combo_centavos: combo,
-        produtos_centavos: produtos,
-        desconto_centavos: combo - produtos,
-        velas_cupom: n,
-        velas_restantes: restantes,
-        unitario_com_desconto_centavos: unitarioDesc,
-        restantes_centavos: precoTotal(restantes),
-        com_limite: true
-      };
-    }
-    var desconto = Math.floor((combo * percentual) / 100);
-    if (desconto < 0) desconto = 0;
-    if (desconto > combo) desconto = combo;
-    return {
-      combo_centavos: combo,
-      produtos_centavos: combo - desconto,
-      desconto_centavos: desconto,
-      velas_cupom: qtd,
-      velas_restantes: 0,
-      unitario_com_desconto_centavos: 0,
-      restantes_centavos: 0,
-      com_limite: false
-    };
-  }
-
-  function avaliacaoCupomAtual(totalAtivo, totalProdutos) {
-    if (!cupomAplicado || totalAtivo < 1) {
-      return {
-        combo_centavos: totalProdutos,
-        produtos_centavos: totalProdutos,
-        desconto_centavos: 0,
-        velas_cupom: 0,
-        velas_restantes: totalAtivo,
-        unitario_com_desconto_centavos: 0,
-        restantes_centavos: totalProdutos,
-        com_limite: false
-      };
-    }
-    return avaliarCupomLocal(
-      totalAtivo,
-      cupomAplicado.percentual,
-      cupomAplicado.max_velas,
-      unitarioDaSacola()
-    );
-  }
-
-  function totalComFreteDe(totalProdutos, totalAtivo) {
-    var qtd = typeof totalAtivo === "number" ? totalAtivo : calcularTotalAtivo();
-    var produtos = avaliacaoCupomAtual(qtd, totalProdutos).produtos_centavos;
+  function totalComFreteDe(totalProdutos) {
+    var produtos = Math.max(0, totalProdutos - descontoCupomServidor(totalProdutos));
     if (!freteEntraNoTotal()) return produtos;
     return produtos + (freteEscolhido.preco_centavos || 0);
   }
@@ -667,79 +593,31 @@ window.FoveoCart = (function () {
     }
   }
 
-  function rotuloVelas(n, singular, plural) {
-    return n === 1 ? singular : plural.replace("%n", String(n));
-  }
-
   function desenharTotais(subtotal, desconto, totalProdutos, temAlgoAComprar) {
     dom.foot.hidden = !temAlgoAComprar;
-    var totalAtivo = calcularTotalAtivo();
-    var avaliacao = avaliacaoCupomAtual(totalAtivo, totalProdutos);
-    var comLimite = !!(cupomAplicado && avaliacao.com_limite);
-
-    if (dom.subtotalRow) dom.subtotalRow.hidden = comLimite;
-    if (!comLimite) {
-      dom.subtotal.textContent = formatarBRL(subtotal);
-      if (desconto > 0) {
-        dom.discountRow.hidden = false;
-        dom.discount.textContent = "– " + formatarBRL(desconto);
-      } else {
-        dom.discountRow.hidden = true;
-      }
+    dom.subtotal.textContent = formatarBRL(subtotal);
+    if (desconto > 0) {
+      dom.discountRow.hidden = false;
+      dom.discount.textContent = "– " + formatarBRL(desconto);
     } else {
       dom.discountRow.hidden = true;
     }
 
+    var cupomDesconto = descontoCupomServidor(totalProdutos);
     if (dom.cupomDiscountRow && dom.cupomDiscount) {
-      if (!comLimite && avaliacao.desconto_centavos > 0 && cupomAplicado) {
+      if (cupomDesconto > 0 && cupomAplicado) {
         dom.cupomDiscountRow.hidden = false;
         if (dom.cupomDiscountLabel) {
           dom.cupomDiscountLabel.textContent = "Cupom " + cupomAplicado.codigo;
         }
-        dom.cupomDiscount.textContent = "– " + formatarBRL(avaliacao.desconto_centavos);
+        dom.cupomDiscount.textContent = "– " + formatarBRL(cupomDesconto);
       } else {
         dom.cupomDiscountRow.hidden = true;
       }
     }
 
-    if (dom.cupomSplitCupomRow && dom.cupomSplitCupom) {
-      if (comLimite) {
-        dom.cupomSplitCupomRow.hidden = false;
-        if (dom.cupomSplitCupomLabel) {
-          dom.cupomSplitCupomLabel.textContent = rotuloVelas(
-            avaliacao.velas_cupom,
-            "1 com cupom (" + cupomAplicado.percentual + "%)",
-            "%n com cupom (" + cupomAplicado.percentual + "%)"
-          );
-        }
-        dom.cupomSplitCupom.textContent = formatarBRL(
-          avaliacao.velas_cupom * avaliacao.unitario_com_desconto_centavos
-        );
-      } else {
-        dom.cupomSplitCupomRow.hidden = true;
-      }
-    }
-
-    if (dom.cupomSplitRestoRow && dom.cupomSplitResto) {
-      if (comLimite && avaliacao.velas_restantes > 0) {
-        dom.cupomSplitRestoRow.hidden = false;
-        if (dom.cupomSplitRestoLabel) {
-          dom.cupomSplitRestoLabel.textContent = rotuloVelas(
-            avaliacao.velas_restantes,
-            "1 no preço unitário",
-            avaliacao.velas_restantes === 2
-              ? "2 no combo"
-              : "%n no combo"
-          );
-        }
-        dom.cupomSplitResto.textContent = formatarBRL(avaliacao.restantes_centavos);
-      } else {
-        dom.cupomSplitRestoRow.hidden = true;
-      }
-    }
-
     if (dom.freight) dom.freight.textContent = textoFrete();
-    var total = totalComFreteDe(totalProdutos, totalAtivo);
+    var total = totalComFreteDe(totalProdutos);
     estadoAtual.totalComFrete = total;
     estadoAtual.frete = freteEntraNoTotal() ? freteEscolhido : null;
     dom.total.textContent = formatarBRL(total);
@@ -2161,19 +2039,12 @@ window.FoveoCart = (function () {
       empty: document.getElementById("cart-empty"),
       nudge: document.getElementById("cart-nudge"),
       foot: document.getElementById("cart-foot"),
-      subtotalRow: document.getElementById("cart-subtotal-row"),
       subtotal: document.getElementById("cart-subtotal"),
       discountRow: document.getElementById("cart-discount-row"),
       discount: document.getElementById("cart-discount"),
       cupomDiscountRow: document.getElementById("cart-cupom-discount-row"),
       cupomDiscountLabel: document.getElementById("cart-cupom-discount-label"),
       cupomDiscount: document.getElementById("cart-cupom-discount"),
-      cupomSplitCupomRow: document.getElementById("cart-cupom-split-cupom-row"),
-      cupomSplitCupomLabel: document.getElementById("cart-cupom-split-cupom-label"),
-      cupomSplitCupom: document.getElementById("cart-cupom-split-cupom"),
-      cupomSplitRestoRow: document.getElementById("cart-cupom-split-resto-row"),
-      cupomSplitRestoLabel: document.getElementById("cart-cupom-split-resto-label"),
-      cupomSplitResto: document.getElementById("cart-cupom-split-resto"),
       total: document.getElementById("cart-total"),
       note: document.getElementById("cart-note"),
       checkout: document.getElementById("cart-checkout"),
