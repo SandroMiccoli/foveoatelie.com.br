@@ -56,6 +56,8 @@ window.FoveoCart = (function () {
   var cupomAplicado = null;
   var cupomEmVoo = false;
   var cupomSeq = 0;
+  // Se e-mail/CPF muda no meio de uma validação, roda de novo ao terminar.
+  var cupomRevalidarPendente = false;
   var assinaturaCupomOk = "";
 
   // ---- armazenamento ----------------------------------------------------
@@ -1207,8 +1209,34 @@ window.FoveoCart = (function () {
     if (codigo === "cupom_ja_usado") return "Você já usou este cupom.";
     if (codigo === "cupom_cliente") return "Informe o e-mail e o CPF para usar este cupom.";
     if (codigo === "cupom_invalido") return "Cupom inválido.";
+    if (codigo === "cpf") return "Confira o CPF para usar este cupom.";
     if (codigo === "cupom_indisponivel") return "Não conseguimos validar o cupom agora. Tente de novo.";
     return "Não conseguimos aplicar o cupom. Tente de novo.";
+  }
+
+  // Erros definitivos: o cupom não vale mais (ou não pode ser usado assim).
+  // Rede, 429 e 5xx não entram: a prévia aplicada permanece.
+  function erroCupomDefinitivo(codigo) {
+    return (
+      codigo === "cupom_invalido" ||
+      codigo === "cupom_expirado" ||
+      codigo === "cupom_esgotado" ||
+      codigo === "cupom_ja_usado" ||
+      codigo === "cupom_cliente" ||
+      codigo === "cpf"
+    );
+  }
+
+  function depoisDaValidacaoCupom(seq) {
+    if (seq !== cupomSeq) return;
+    cupomEmVoo = false;
+    if (cupomRevalidarPendente && cupomAplicado) {
+      cupomRevalidarPendente = false;
+      validarCupomNoServidor(cupomAplicado.codigo, true);
+      return;
+    }
+    cupomRevalidarPendente = false;
+    desenharCupomUi();
   }
 
   function mensagemErroPedido(codigo) {
@@ -1356,31 +1384,38 @@ window.FoveoCart = (function () {
       })
       .then(function (resultado) {
         if (seq !== cupomSeq) return;
-        cupomEmVoo = false;
         if (!resultado.ok || !resultado.dados.codigo) {
-          cupomAplicado = null;
-          desenharCupomUi();
-          desenharTotaisVisiveis();
-          salvarEstado();
-          if (!silencioso) {
-            mostrarStatusCupom(mensagemErroCupom(resultado.dados.erro || "cupom_invalido"), false);
-          } else if (resultado.dados.erro) {
-            mostrarStatusCupom(mensagemErroCupom(resultado.dados.erro), false);
+          var erro = typeof resultado.dados.erro === "string" ? resultado.dados.erro : "";
+          if (erroCupomDefinitivo(erro)) {
+            cupomAplicado = null;
+            assinaturaCupomOk = "";
+            sincronizarEndereco();
+            desenharTotaisVisiveis();
+            invalidarChave();
+            salvarEstado();
+            mostrarStatusCupom(mensagemErroCupom(erro), false);
+          } else if (!silencioso) {
+            mostrarStatusCupom(mensagemErroCupom(erro || "cupom_indisponivel"), false);
           }
+          depoisDaValidacaoCupom(seq);
           return;
         }
         aplicarRespostaCupom(resultado.dados, silencioso);
+        depoisDaValidacaoCupom(seq);
       })
       .catch(function () {
         if (seq !== cupomSeq) return;
-        cupomEmVoo = false;
-        desenharCupomUi();
         if (!silencioso) mostrarStatusCupom(mensagemErroCupom("cupom_indisponivel"), false);
+        depoisDaValidacaoCupom(seq);
       });
   }
 
   function revalidarCupomSilencioso() {
-    if (!cupomAplicado || cupomEmVoo) return;
+    if (!cupomAplicado) return;
+    if (cupomEmVoo) {
+      cupomRevalidarPendente = true;
+      return;
+    }
     validarCupomNoServidor(cupomAplicado.codigo, true);
   }
 
