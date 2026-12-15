@@ -11,9 +11,11 @@ import {
   checkoutUrlConfiavel,
   cpfDigitos,
   dataPostagem,
+  descontoCupomCentavos,
   itensPagamento,
   manifestos,
   codigoPedido,
+  normalizarCupomCodigo,
   numeroCurto,
   primeiroNome,
   reaisParaCentavos,
@@ -28,6 +30,30 @@ test("centavos viram reais com duas casas", () => {
   assert.equal(centavosParaReais(0), "0.00");
   assert.equal(reaisParaCentavos("60.00"), 6000);
   assert.equal(reaisParaCentavos("18,90"), 1890);
+});
+
+test("cupom desconta só o percentual das velas", () => {
+  assert.equal(descontoCupomCentavos(6000, 50), 3000);
+  assert.equal(descontoCupomCentavos(11000, 100), 11000);
+  assert.equal(descontoCupomCentavos(15000, 10), 1500);
+  assert.equal(descontoCupomCentavos(0, 100), 0);
+  assert.equal(descontoCupomCentavos(6000, 0), 0);
+  assert.equal(descontoCupomCentavos(6000, 101), 0);
+  assert.equal(normalizarCupomCodigo("  presente "), "PRESENTE");
+  assert.equal(normalizarCupomCodigo("ok-1"), "OK-1");
+  assert.equal(normalizarCupomCodigo("!!!"), null);
+  assert.equal(normalizarCupomCodigo(""), null);
+});
+
+test("itens do checkout com cupom 100% cobram só o frete", () => {
+  const produtos = 6000 - descontoCupomCentavos(6000, 100);
+  const items = itensPagamento(
+    [{ nome: "Acolher", qtd: 1 }],
+    produtos,
+    { titulo: "Frete Correios PAC", centavos: 1890 },
+  );
+  assert.equal(produtos, 0);
+  assert.equal(somaItensCentavos(items), 1890);
 });
 
 test("itens do checkout fecham com o combo e o frete", () => {

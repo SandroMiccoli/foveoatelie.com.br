@@ -51,6 +51,11 @@ window.FoveoCart = (function () {
   var enderecoAutomatico = false;
   var contadorPendente = null; // totalAtivo a atualizar quando animação termina
   var animacaoEmVoo = false;
+  // Cupom aplicado: { codigo, percentual, desconto_centavos }. Só o servidor confirma.
+  var cupomAplicado = null;
+  var cupomEmVoo = false;
+  var cupomSeq = 0;
+  var assinaturaCupomOk = "";
 
   // ---- armazenamento ----------------------------------------------------
 
@@ -116,8 +121,19 @@ window.FoveoCart = (function () {
     return base;
   }
 
+  function lerCupomSalvo(valor) {
+    if (!valor || typeof valor !== "object") return null;
+    var codigo = typeof valor.codigo === "string" ? valor.codigo.trim().toUpperCase() : "";
+    var percentual = Math.round(Number(valor.percentual));
+    var desconto = Math.round(Number(valor.desconto_centavos));
+    if (!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(codigo)) return null;
+    if (!isFinite(percentual) || percentual < 1 || percentual > 100) return null;
+    if (!isFinite(desconto) || desconto < 0) return null;
+    return { codigo: codigo, percentual: percentual, desconto_centavos: desconto };
+  }
+
   function lerEstadoSalvo() {
-    var vazio = { carrinho: {}, cep: "", frete: null, comprador: compradorVazio() };
+    var vazio = { carrinho: {}, cep: "", frete: null, comprador: compradorVazio(), cupom: null };
     var bruto = null;
     try {
       bruto = localStorage.getItem(STORAGE_KEY);
@@ -128,13 +144,14 @@ window.FoveoCart = (function () {
       if (!obj || typeof obj !== "object") return vazio;
       // Formato antigo: mapa id -> quantidade, sem envelope.
       if (!Object.prototype.hasOwnProperty.call(obj, "itens")) {
-        return { carrinho: limparMapaQtd(obj), cep: "", frete: null, comprador: compradorVazio() };
+        return { carrinho: limparMapaQtd(obj), cep: "", frete: null, comprador: compradorVazio(), cupom: null };
       }
       return {
         carrinho: limparMapaQtd(obj.itens),
         cep: typeof obj.cep === "string" ? mascararCep(obj.cep) : "",
         frete: normalizarFrete(obj.frete),
-        comprador: lerComprador(obj.comprador)
+        comprador: lerComprador(obj.comprador),
+        cupom: lerCupomSalvo(obj.cupom)
       };
     } catch (e) {
       return vazio;
@@ -149,7 +166,8 @@ window.FoveoCart = (function () {
           itens: carrinho,
           cep: cepInformado,
           frete: freteEscolhido,
-          comprador: lerComprador(comprador)
+          comprador: lerComprador(comprador),
+          cupom: cupomAplicado
         })
       );
     } catch (e) {}
@@ -424,6 +442,7 @@ window.FoveoCart = (function () {
 
     var totalCentavos = precoTotal(totalAtivo);
     var descontoCentavos = Math.max(0, subtotal - totalCentavos);
+    if (cupomAplicado && totalAtivo < 1) limparCupom(true);
 
     estadoAtual.itens = itens;
     estadoAtual.totalCentavos = totalCentavos;
@@ -434,8 +453,14 @@ window.FoveoCart = (function () {
     if (!adiarContador) atualizarContador(totalAtivo);
     sincronizarBotoesAdicionar();
     if (dom.frete) dom.frete.hidden = !(totalAtivo > 0);
+    if (dom.cupom) dom.cupom.hidden = !(totalAtivo > 0);
     if (dom.dados) dom.dados.hidden = !(totalAtivo > 0);
     sincronizarEndereco();
+    desenharCupomUi();
+    if (cupomAplicado && totalAtivo > 0) {
+      var assinaturaAgora = assinaturaDaSacola(carrinho) + "|" + (cupomAplicado.codigo || "");
+      if (assinaturaAgora !== assinaturaCupomOk) revalidarCupomSilencioso();
+    }
   }
 
   function desenharItens(itens) {
@@ -525,9 +550,17 @@ window.FoveoCart = (function () {
     return true;
   }
 
+  function descontoCupomDe(totalProdutos) {
+    if (!cupomAplicado) return 0;
+    var desconto = Math.round(Number(cupomAplicado.desconto_centavos)) || 0;
+    if (desconto < 0) return 0;
+    return desconto > totalProdutos ? totalProdutos : desconto;
+  }
+
   function totalComFreteDe(totalProdutos) {
-    if (!freteEntraNoTotal()) return totalProdutos;
-    return totalProdutos + (freteEscolhido.preco_centavos || 0);
+    var produtos = Math.max(0, totalProdutos - descontoCupomDe(totalProdutos));
+    if (!freteEntraNoTotal()) return produtos;
+    return produtos + (freteEscolhido.preco_centavos || 0);
   }
 
   function textoFrete() {
@@ -535,6 +568,18 @@ window.FoveoCart = (function () {
     if (!freteEscolhido) return "A escolher";
     if (freteEscolhido.id === ID_RETIRADA) return "Grátis";
     return formatarBRL(freteEscolhido.preco_centavos);
+  }
+
+  function atualizarBotaoCheckout(total) {
+    if (!dom.checkout || checkoutEmVoo) return;
+    dom.checkout.textContent = total === 0 ? "Confirmar pedido" : "Ir para o pagamento";
+    if (dom.note) {
+      if (total === 0) {
+        dom.note.textContent = "Pedido sem cobrança: confirmamos na hora e as velas ficam reservadas.";
+      } else {
+        dom.note.textContent = "Na próxima tela, você paga com cartão de crédito, cartão de débito ou Pix. Não precisa ter conta no Mercado Pago. As velas ficam reservadas por 30 minutos.";
+      }
+    }
   }
 
   function desenharTotais(subtotal, desconto, totalProdutos, temAlgoAComprar) {
@@ -546,11 +591,24 @@ window.FoveoCart = (function () {
     } else {
       dom.discountRow.hidden = true;
     }
+    var cupomDesconto = descontoCupomDe(totalProdutos);
+    if (dom.cupomDiscountRow && dom.cupomDiscount) {
+      if (cupomDesconto > 0 && cupomAplicado) {
+        dom.cupomDiscountRow.hidden = false;
+        if (dom.cupomDiscountLabel) {
+          dom.cupomDiscountLabel.textContent = "Cupom " + cupomAplicado.codigo;
+        }
+        dom.cupomDiscount.textContent = "– " + formatarBRL(cupomDesconto);
+      } else {
+        dom.cupomDiscountRow.hidden = true;
+      }
+    }
     if (dom.freight) dom.freight.textContent = textoFrete();
     var total = totalComFreteDe(totalProdutos);
     estadoAtual.totalComFrete = total;
     estadoAtual.frete = freteEntraNoTotal() ? freteEscolhido : null;
     dom.total.textContent = formatarBRL(total);
+    atualizarBotaoCheckout(temAlgoAComprar ? total : -1);
   }
 
   // Mostra o empurrãozinho só quando a próxima vela custaria menos que o
@@ -976,14 +1034,184 @@ window.FoveoCart = (function () {
     }
   }
 
+  function mensagemErroCupom(codigo) {
+    if (codigo === "cupom_expirado") return "Este cupom expirou.";
+    if (codigo === "cupom_esgotado") return "Este cupom atingiu o limite de usos.";
+    if (codigo === "cupom_ja_usado") return "Você já usou este cupom.";
+    if (codigo === "cupom_cliente") return "Informe o e-mail para usar este cupom.";
+    if (codigo === "cupom_invalido") return "Cupom inválido.";
+    if (codigo === "cupom_indisponivel") return "Não conseguimos validar o cupom agora. Tente de novo.";
+    return "Não conseguimos aplicar o cupom. Tente de novo.";
+  }
+
   function mensagemErroPedido(codigo) {
     if (codigo === "estoque") return "A quantidade de alguma vela mudou. Atualize a página para ver o estoque.";
     if (codigo === "frete_opcao") return "Essa opção de frete não está mais disponível. Calcule de novo.";
     if (codigo === "cotacao_indisponivel") return "Não conseguimos calcular o frete agora. Tente de novo em instantes.";
     if (codigo === "cpf") return "Confira o CPF. Ele é necessário para o envio.";
     if (codigo === "idempotencia") return "Não conseguimos retomar esse pagamento. Tente de novo.";
+    if (
+      codigo === "cupom_invalido" ||
+      codigo === "cupom_expirado" ||
+      codigo === "cupom_esgotado" ||
+      codigo === "cupom_ja_usado" ||
+      codigo === "cupom_cliente"
+    ) {
+      return mensagemErroCupom(codigo);
+    }
     if (codigo === "pedido_invalido" || codigo === "origem" || codigo === "metodo") return "Confira os dados e tente de novo.";
     return "Não conseguimos abrir o Mercado Pago agora. Tente de novo.";
+  }
+
+  function configCupom() {
+    var root = document.querySelector("[data-supabase-url]");
+    if (!root || typeof fetch !== "function") return null;
+    var url = root.getAttribute("data-supabase-url");
+    var key = root.getAttribute("data-supabase-key");
+    if (!url || !key) return null;
+    return { url: url.replace(/\/$/, "") + "/functions/v1/validar-cupom", key: key };
+  }
+
+  function itensAtivosParaCupom() {
+    return estadoAtual.itens
+      .filter(function (item) { return !item.esgotado && item.qtd > 0; })
+      .map(function (item) { return { produto_id: item.id, qtd: item.qtd }; });
+  }
+
+  function mostrarStatusCupom(texto, ok) {
+    if (!dom.cupomStatus) return;
+    if (!texto) {
+      dom.cupomStatus.hidden = true;
+      dom.cupomStatus.textContent = "";
+      dom.cupomStatus.removeAttribute("data-ok");
+      return;
+    }
+    dom.cupomStatus.hidden = false;
+    dom.cupomStatus.textContent = texto;
+    if (ok) dom.cupomStatus.setAttribute("data-ok", "true");
+    else dom.cupomStatus.removeAttribute("data-ok");
+  }
+
+  function desenharCupomUi() {
+    if (!dom.cupom) return;
+    var ativo = !!cupomAplicado;
+    if (dom.cupomLinha) dom.cupomLinha.hidden = ativo;
+    if (dom.cupomCodigo) dom.cupomCodigo.disabled = ativo || cupomEmVoo;
+    if (dom.cupomAplicar) {
+      dom.cupomAplicar.disabled = ativo || cupomEmVoo;
+      dom.cupomAplicar.textContent = cupomEmVoo ? "Validando…" : "Aplicar";
+    }
+    if (dom.cupomAtivo) {
+      dom.cupomAtivo.hidden = !ativo;
+      if (ativo && dom.cupomAtivoTexto) {
+        dom.cupomAtivoTexto.textContent = cupomAplicado.codigo + " · " + cupomAplicado.percentual + "% nas velas";
+      }
+    }
+  }
+
+  function limparCupom(silencioso) {
+    cupomAplicado = null;
+    assinaturaCupomOk = "";
+    if (dom.cupomCodigo && !silencioso) dom.cupomCodigo.value = "";
+    if (!silencioso) mostrarStatusCupom("", false);
+    desenharCupomUi();
+    desenharTotaisVisiveis();
+    invalidarChave();
+    salvarEstado();
+  }
+
+  function aplicarRespostaCupom(dados, silencioso) {
+    cupomAplicado = {
+      codigo: String(dados.codigo || "").toUpperCase(),
+      percentual: Math.round(Number(dados.percentual)) || 0,
+      desconto_centavos: Math.round(Number(dados.desconto_centavos)) || 0
+    };
+    assinaturaCupomOk = assinaturaDaSacola(carrinho) + "|" + cupomAplicado.codigo;
+    if (dom.cupomCodigo) dom.cupomCodigo.value = cupomAplicado.codigo;
+    if (!silencioso) mostrarStatusCupom("Cupom aplicado.", true);
+    else mostrarStatusCupom("", false);
+    desenharCupomUi();
+    desenharTotaisVisiveis();
+    invalidarChave();
+    salvarEstado();
+  }
+
+  function validarCupomNoServidor(codigo, silencioso) {
+    var cfg = configCupom();
+    var itens = itensAtivosParaCupom();
+    if (!cfg || !itens.length || !codigo) {
+      if (!silencioso) mostrarStatusCupom(mensagemErroCupom("cupom_invalido"), false);
+      return;
+    }
+    var seq = ++cupomSeq;
+    cupomEmVoo = true;
+    desenharCupomUi();
+    if (!silencioso) mostrarStatusCupom("", false);
+
+    var corpo = {
+      codigo: codigo,
+      itens: itens,
+      cliente_email: (comprador.email || "").trim()
+    };
+    var cpf = digitosCpf(comprador.cpf);
+    if (cpf) corpo.cliente_cpf = cpf;
+
+    fetch(cfg.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: cfg.key },
+      body: JSON.stringify(corpo)
+    })
+      .then(function (res) {
+        return res.json().then(function (dados) {
+          return { ok: res.ok, dados: dados || {} };
+        });
+      })
+      .then(function (resultado) {
+        if (seq !== cupomSeq) return;
+        cupomEmVoo = false;
+        if (!resultado.ok || !resultado.dados.codigo) {
+          cupomAplicado = null;
+          desenharCupomUi();
+          desenharTotaisVisiveis();
+          salvarEstado();
+          if (!silencioso) {
+            mostrarStatusCupom(mensagemErroCupom(resultado.dados.erro || "cupom_invalido"), false);
+          } else if (resultado.dados.erro) {
+            mostrarStatusCupom(mensagemErroCupom(resultado.dados.erro), false);
+          }
+          return;
+        }
+        aplicarRespostaCupom(resultado.dados, silencioso);
+      })
+      .catch(function () {
+        if (seq !== cupomSeq) return;
+        cupomEmVoo = false;
+        desenharCupomUi();
+        if (!silencioso) mostrarStatusCupom(mensagemErroCupom("cupom_indisponivel"), false);
+      });
+  }
+
+  function revalidarCupomSilencioso() {
+    if (!cupomAplicado || cupomEmVoo) return;
+    validarCupomNoServidor(cupomAplicado.codigo, true);
+  }
+
+  function aoAplicarCupom(evento) {
+    if (evento) evento.preventDefault();
+    if (cupomEmVoo || cupomAplicado) return;
+    lerCompradorDoForm();
+    var codigo = (dom.cupomCodigo && dom.cupomCodigo.value ? dom.cupomCodigo.value : "").trim().toUpperCase();
+    if (!codigo) {
+      mostrarStatusCupom("Digite o código do cupom.", false);
+      if (dom.cupomCodigo) dom.cupomCodigo.focus();
+      return;
+    }
+    validarCupomNoServidor(codigo, false);
+  }
+
+  function aoRemoverCupom(evento) {
+    if (evento) evento.preventDefault();
+    limparCupom(false);
   }
 
   function validarCheckout() {
@@ -1072,7 +1300,7 @@ window.FoveoCart = (function () {
       telefone: digitosTelefone(comprador.telefone)
     };
     if (entrega.tipo === "envio") dadosComprador.cpf = digitosCpf(comprador.cpf);
-    return {
+    var corpo = {
       idempotency_key: chaveCheckout(),
       comprador: dadosComprador,
       entrega: entrega,
@@ -1080,13 +1308,21 @@ window.FoveoCart = (function () {
         return { produto_id: item.id, qtd: item.qtd };
       })
     };
+    if (cupomAplicado && cupomAplicado.codigo) corpo.cupom_codigo = cupomAplicado.codigo;
+    return corpo;
   }
 
   function travarCheckout(travado) {
     checkoutEmVoo = travado;
     if (dom.checkout) {
       dom.checkout.disabled = travado;
-      dom.checkout.textContent = travado ? "Abrindo o pagamento…" : "Ir para o pagamento";
+      if (travado) {
+        dom.checkout.textContent = estadoAtual.totalComFrete === 0
+          ? "Confirmando…"
+          : "Abrindo o pagamento…";
+      } else {
+        atualizarBotaoCheckout(estadoAtual.totalComFrete);
+      }
     }
     if (dom.drawer) {
       if (travado) dom.drawer.setAttribute("aria-busy", "true");
@@ -1129,6 +1365,11 @@ window.FoveoCart = (function () {
         });
       })
       .then(function (resultado) {
+        if (resultado.ok && resultado.dados.confirmado && resultado.dados.pedido_id) {
+          guardarPedidoAberto(resultado.dados.pedido_id);
+          window.location.assign("/pedido/?pedido=" + encodeURIComponent(resultado.dados.pedido_id));
+          return;
+        }
         if (!resultado.ok || !resultado.dados.checkout_url || !urlCheckoutSegura(resultado.dados.checkout_url)) {
           if (!resultado.dados || resultado.dados.repetir !== true) invalidarChave(true);
           if (resultado.dados && resultado.dados.erro === "estoque" && window.FoveoCatalog && typeof window.FoveoCatalog.obterCatalogo === "function") {
@@ -1136,6 +1377,16 @@ window.FoveoCart = (function () {
               mesclarCatalogoAoVivo(produtos);
               render();
             });
+          }
+          if (
+            resultado.dados &&
+            (resultado.dados.erro === "cupom_invalido" ||
+              resultado.dados.erro === "cupom_expirado" ||
+              resultado.dados.erro === "cupom_esgotado" ||
+              resultado.dados.erro === "cupom_ja_usado")
+          ) {
+            limparCupom(true);
+            mostrarStatusCupom(mensagemErroCupom(resultado.dados.erro), false);
           }
           throw new Error((resultado.dados && resultado.dados.erro) || "pagamento_indisponivel");
         }
@@ -1677,9 +1928,22 @@ window.FoveoCart = (function () {
       subtotal: document.getElementById("cart-subtotal"),
       discountRow: document.getElementById("cart-discount-row"),
       discount: document.getElementById("cart-discount"),
+      cupomDiscountRow: document.getElementById("cart-cupom-discount-row"),
+      cupomDiscountLabel: document.getElementById("cart-cupom-discount-label"),
+      cupomDiscount: document.getElementById("cart-cupom-discount"),
       total: document.getElementById("cart-total"),
+      note: document.getElementById("cart-note"),
       checkout: document.getElementById("cart-checkout"),
       erro: document.getElementById("cart-checkout-erro"),
+      cupom: document.getElementById("cart-cupom"),
+      cupomForm: document.getElementById("cart-cupom-form"),
+      cupomLinha: document.querySelector("#cart-cupom-form .cart-cupom-linha"),
+      cupomCodigo: document.getElementById("cart-cupom-codigo"),
+      cupomAplicar: document.getElementById("cart-cupom-aplicar"),
+      cupomStatus: document.getElementById("cart-cupom-status"),
+      cupomAtivo: document.getElementById("cart-cupom-ativo"),
+      cupomAtivoTexto: document.getElementById("cart-cupom-ativo-texto"),
+      cupomRemover: document.getElementById("cart-cupom-remover"),
       dados: document.getElementById("cart-dados"),
       endereco: document.getElementById("cart-endereco"),
       nome: document.getElementById("cart-nome"),
@@ -1719,7 +1983,9 @@ window.FoveoCart = (function () {
     cepInformado = salvo.cep;
     freteEscolhido = salvo.frete;
     comprador = salvo.comprador || compradorVazio();
+    cupomAplicado = salvo.cupom;
     if (dom.cep && cepInformado) dom.cep.value = cepInformado;
+    if (dom.cupomCodigo && cupomAplicado) dom.cupomCodigo.value = cupomAplicado.codigo;
     preencherComprador();
     if (cepValido(cepInformado)) {
       cepParaRecalcular = digitosCep(cepInformado);
@@ -1731,6 +1997,8 @@ window.FoveoCart = (function () {
     if (dom.freteForm) dom.freteForm.addEventListener("submit", aoCalcularFrete);
     if (dom.cep) dom.cep.addEventListener("input", aoDigitarCep);
     if (dom.opcoes) dom.opcoes.addEventListener("change", aoEscolherFrete);
+    if (dom.cupomForm) dom.cupomForm.addEventListener("submit", aoAplicarCupom);
+    if (dom.cupomRemover) dom.cupomRemover.addEventListener("click", aoRemoverCupom);
     if (dom.dados) {
       dom.dados.addEventListener("submit", tratarFinalizar);
       dom.dados.addEventListener("input", aoEditarComprador);

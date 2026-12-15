@@ -67,11 +67,18 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
   const status = typeof resultado.status === "string" ? resultado.status : "";
   const ja = resultado.ja === true;
   if (resultado.ok === true && status === "pago" && !ja && pedidoId) {
-    await avisarDono(cred, pedidoId, origem);
+    await notificarPedidoPago(pedidoId, origem);
   }
 
   await rpc(cred, "expirar_reservas", {}, origem);
   return { situacao: "aplicado", pedidoId, status, ja, erro, retentativa };
+}
+
+// Aviso ao ateliê na transição para pago (webhook, consulta ou pedido grátis).
+export async function notificarPedidoPago(pedidoId: string, origem = "pedido"): Promise<void> {
+  const cred = credenciaisSupabase();
+  if (!cred || !UUID.test(pedidoId)) return;
+  await avisarDono(cred, pedidoId, origem);
 }
 
 async function avisarDono(

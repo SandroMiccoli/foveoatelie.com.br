@@ -93,6 +93,31 @@ preload_image_wide_srcset:
       </fieldset>
     </section>
 
+    <section class="cart-cupom" id="cart-cupom" aria-labelledby="cart-cupom-title" hidden>
+      <h3 class="cart-frete-title" id="cart-cupom-title">Cupom</h3>
+      <form class="cart-cupom-form" id="cart-cupom-form">
+        <label class="cart-frete-label" for="cart-cupom-codigo">Código</label>
+        <div class="cart-cupom-linha">
+          <input
+            type="text"
+            id="cart-cupom-codigo"
+            name="cupom"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="40"
+            placeholder="Digite o cupom"
+            aria-describedby="cart-cupom-status"
+          >
+          <button type="submit" class="cart-frete-calc" id="cart-cupom-aplicar">Aplicar</button>
+        </div>
+        <p class="cart-cupom-status" id="cart-cupom-status" role="status" hidden></p>
+        <div class="cart-cupom-ativo" id="cart-cupom-ativo" hidden>
+          <p class="cart-cupom-ativo-texto" id="cart-cupom-ativo-texto"></p>
+          <button type="button" class="cart-cupom-remover" id="cart-cupom-remover">Remover</button>
+        </div>
+      </form>
+    </section>
+
     <form class="cart-dados" id="cart-dados" hidden novalidate>
       <h3 class="cart-frete-title" id="cart-dados-title">Seus dados</h3>
       <div class="cart-field">
@@ -173,6 +198,10 @@ preload_image_wide_srcset:
         <dt>Desconto combo</dt>
         <dd id="cart-discount">– R$ 0</dd>
       </div>
+      <div class="cart-totals-row cart-totals-row--discount" id="cart-cupom-discount-row" hidden>
+        <dt id="cart-cupom-discount-label">Cupom</dt>
+        <dd id="cart-cupom-discount">– R$ 0</dd>
+      </div>
       <div class="cart-totals-row" id="cart-freight-row">
         <dt>Frete</dt>
         <dd id="cart-freight">A escolher</dd>
@@ -182,7 +211,7 @@ preload_image_wide_srcset:
         <dd id="cart-total">R$ 0</dd>
       </div>
     </dl>
-    <p class="cart-note">Na próxima tela, você paga com cartão de crédito, cartão de débito ou Pix. Não precisa ter conta no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
+    <p class="cart-note" id="cart-note">Na próxima tela, você paga com cartão de crédito, cartão de débito ou Pix. Não precisa ter conta no Mercado Pago. As velas ficam reservadas por 30 minutos.</p>
     <button type="submit" class="cart-checkout" id="cart-checkout" form="cart-dados">Ir para o pagamento</button>
     <button type="button" class="cart-continue" id="cart-continue" data-cart-continue aria-label="Continuar comprando: fechar a sacola e voltar à página">Continuar comprando</button>
     <p class="cart-checkout-erro" id="cart-checkout-erro" role="alert" hidden></p>

@@ -24,6 +24,21 @@ export function centavosParaReais(centavos: number): string {
   return (negativo ? "-" : "") + String(reais) + "." + String(cents).padStart(2, "0");
 }
 
+// Desconto percentual só sobre as velas (já com combo). Espelha o SQL.
+export function descontoCupomCentavos(produtosCentavos: number, percentual: number): number {
+  if (!Number.isInteger(produtosCentavos) || produtosCentavos < 0) return 0;
+  if (!Number.isInteger(percentual) || percentual < 1 || percentual > 100) return 0;
+  const desconto = Math.floor((produtosCentavos * percentual) / 100);
+  return desconto > produtosCentavos ? produtosCentavos : desconto;
+}
+
+export function normalizarCupomCodigo(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const codigo = valor.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(codigo)) return null;
+  return codigo;
+}
+
 export function reaisParaCentavos(valor: unknown): number | null {
   const texto = typeof valor === "number"
     ? (Number.isFinite(valor) ? String(valor) : "")
@@ -44,21 +59,27 @@ export function itensPagamento(
   const qtd = linhas.reduce((soma, linha) => soma + linha.qtd, 0);
   if (qtd < 1 || produtoCentavos < 0) return [];
 
-  const base = Math.floor(produtoCentavos / qtd);
-  let sobra = produtoCentavos - base * qtd;
   const items: ItemMp[] = [];
 
-  for (const linha of linhas) {
-    const porPreco = new Map<number, number>();
-    for (let i = 0; i < linha.qtd; i++) {
-      const extra = sobra > 0 ? 1 : 0;
-      if (sobra > 0) sobra -= 1;
-      const preco = base + extra;
-      porPreco.set(preco, (porPreco.get(preco) ?? 0) + 1);
-    }
-    const titulo = ("Vela de massagem Foveō " + linha.nome).slice(0, 80);
-    for (const [preco, quantity] of porPreco) {
-      items.push({ title: titulo, quantity, unit_price: centavosParaReais(preco) });
+  // Cupom 100%: não manda item de vela a R$ 0 (o Mercado Pago recusa).
+  // Só o frete entra na order.
+  if (produtoCentavos > 0) {
+    const base = Math.floor(produtoCentavos / qtd);
+    let sobra = produtoCentavos - base * qtd;
+
+    for (const linha of linhas) {
+      const porPreco = new Map<number, number>();
+      for (let i = 0; i < linha.qtd; i++) {
+        const extra = sobra > 0 ? 1 : 0;
+        if (sobra > 0) sobra -= 1;
+        const preco = base + extra;
+        porPreco.set(preco, (porPreco.get(preco) ?? 0) + 1);
+      }
+      const titulo = ("Vela de massagem Foveō " + linha.nome).slice(0, 80);
+      for (const [preco, quantity] of porPreco) {
+        if (preco < 1) continue;
+        items.push({ title: titulo, quantity, unit_price: centavosParaReais(preco) });
+      }
     }
   }
 
