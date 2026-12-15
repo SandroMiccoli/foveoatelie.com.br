@@ -34,6 +34,7 @@ export function calcularPrecoCentavos(qtd: number): number {
 }
 
 // Desconto percentual sobre o combo inteiro (cupom sem max_velas). Espelha o SQL.
+// Truncamento inteiro (Math.floor / divisão SQL) a favor da loja.
 export function descontoCupomCentavos(produtosCentavos: number, percentual: number): number {
   if (!Number.isInteger(produtosCentavos) || produtosCentavos < 0) return 0;
   if (!Number.isInteger(percentual) || percentual < 1 || percentual > 100) return 0;

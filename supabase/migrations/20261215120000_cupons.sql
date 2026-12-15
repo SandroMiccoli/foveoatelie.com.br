@@ -38,9 +38,14 @@ CREATE TABLE IF NOT EXISTS public.cupons (
   CONSTRAINT cupons_percentual_check CHECK (percentual BETWEEN 1 AND 100),
   CONSTRAINT cupons_max_usos_check CHECK (max_usos IS NULL OR max_usos >= 1),
   CONSTRAINT cupons_max_velas_check CHECK (max_velas IS NULL OR max_velas BETWEEN 1 AND 99),
-  CONSTRAINT cupons_usos_check CHECK (usos >= 0),
-  CONSTRAINT cupons_usos_vs_max CHECK (max_usos IS NULL OR usos <= max_usos)
+  CONSTRAINT cupons_usos_check CHECK (usos >= 0)
+  -- usos pode passar de max_usos quando um pagamento chega depois do limite
+  -- (pedido expirado pago tarde, etc.). O painel vê cupom_revisao no pedido.
 );
+
+-- Se a tabela já existia com o check antigo, remove: usos pode superar max_usos
+-- após pagamento tardio (revisão no painel).
+ALTER TABLE public.cupons DROP CONSTRAINT IF EXISTS cupons_usos_vs_max;
 
 CREATE UNIQUE INDEX IF NOT EXISTS cupons_codigo_lower_key
   ON public.cupons (lower(codigo));
@@ -125,6 +130,15 @@ COMMENT ON COLUMN public.pedidos.cupom_codigo IS
 COMMENT ON COLUMN public.pedidos.cupom_desconto_centavos IS
   'Desconto do cupom só sobre as velas. Separado de desconto_centavos (combo).';
 
+ALTER TABLE public.pedidos
+  ADD COLUMN IF NOT EXISTS cupom_revisao boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.pedidos
+  ADD COLUMN IF NOT EXISTS notas_internas text;
+
+COMMENT ON COLUMN public.pedidos.cupom_revisao IS
+  'True quando o pagamento consumiu o cupom acima do limite, com cupom inativo, ou outro caso que pede revisão no painel. O pedido mesmo assim fica pago.';
+
 -- ── helpers ────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE FUNCTION private.normalizar_cupom_codigo(p_codigo text)
@@ -182,7 +196,8 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $fn$
 DECLARE
-  codigo text;
+  -- Nome distinto da coluna cupons.codigo (evita "column reference codigo is ambiguous").
+  codigo_norm text;
   cup public.cupons%ROWTYPE;
   email text;
   cpf text;
@@ -194,8 +209,8 @@ DECLARE
   unitario_desc integer;
   produtos integer;
 BEGIN
-  codigo := private.normalizar_cupom_codigo(p_codigo);
-  IF codigo IS NULL OR codigo !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
+  codigo_norm := private.normalizar_cupom_codigo(p_codigo);
+  IF codigo_norm IS NULL OR codigo_norm !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_invalido');
   END IF;
 
@@ -215,14 +230,14 @@ BEGIN
   IF p_travar THEN
     SELECT *
     INTO cup
-    FROM public.cupons
-    WHERE lower(public.cupons.codigo) = lower(codigo)
+    FROM public.cupons AS c
+    WHERE lower(c.codigo) = lower(codigo_norm)
     FOR UPDATE;
   ELSE
     SELECT *
     INTO cup
-    FROM public.cupons
-    WHERE lower(public.cupons.codigo) = lower(codigo);
+    FROM public.cupons AS c
+    WHERE lower(c.codigo) = lower(codigo_norm);
   END IF;
 
   IF NOT FOUND OR cup.ativo IS NOT TRUE THEN
@@ -285,6 +300,7 @@ BEGIN
   IF cup.max_velas IS NOT NULL THEN
     -- N velas saem do combo; cada uma paga o preço cheio com o % do cupom.
     -- O restante usa a tabela de combo só nessa quantidade.
+    -- Divisão inteira: trunca a favor da loja (ex.: 33% de R$ 60 = R$ 19,80 → 1980 centavos de desconto no unitário).
     n := LEAST(cup.max_velas, p_qtd);
     restantes := p_qtd - n;
     unitario_desc := (unitario * (100 - cup.percentual)) / 100;
@@ -300,6 +316,7 @@ BEGIN
     END IF;
     desconto := p_produtos_centavos - produtos;
   ELSE
+    -- Truncamento inteiro a favor da loja (mesmo padrão do combo percentual).
     desconto := (p_produtos_centavos * cup.percentual) / 100;
     IF desconto < 0 THEN
       desconto := 0;
@@ -325,6 +342,8 @@ $fn$;
 REVOKE ALL ON FUNCTION private.avaliar_cupom(text, integer, integer, text, text, boolean, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION private.avaliar_cupom(text, integer, integer, text, text, boolean, uuid) TO service_role;
 
+-- Sempre incrementa usos no pagamento (mesmo inativo ou acima do limite).
+-- Nunca bloqueia o pedido pago. Devolve revisao=true quando o painel deve olhar.
 CREATE OR REPLACE FUNCTION private.consumir_uso_cupom(p_cupom_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -332,27 +351,106 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $fn$
 DECLARE
-  n integer;
+  cup public.cupons%ROWTYPE;
+  usos_depois integer;
+  revisao boolean := false;
+  motivo text := NULL;
 BEGIN
   IF p_cupom_id IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('ok', true, 'sem_cupom', true);
   END IF;
 
-  UPDATE public.cupons
-  SET usos = usos + 1,
-      atualizado_em = pg_catalog.now()
-  WHERE id = p_cupom_id
-    AND ativo IS TRUE
-    AND (max_usos IS NULL OR usos < max_usos);
+  SELECT *
+  INTO cup
+  FROM public.cupons AS c
+  WHERE c.id = p_cupom_id
+  FOR UPDATE;
 
-  GET DIAGNOSTICS n = ROW_COUNT;
-  IF n <> 1 THEN
-    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_esgotado');
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'ok', true,
+      'revisao', true,
+      'motivo', 'cupom_ausente'
+    );
   END IF;
 
-  RETURN pg_catalog.jsonb_build_object('ok', true);
+  IF cup.ativo IS NOT TRUE THEN
+    revisao := true;
+    motivo := 'cupom_inativo';
+  END IF;
+
+  IF cup.max_usos IS NOT NULL AND cup.usos >= cup.max_usos THEN
+    revisao := true;
+    motivo := COALESCE(motivo, 'cupom_acima_limite');
+  END IF;
+
+  UPDATE public.cupons AS c
+  SET usos = c.usos + 1,
+      atualizado_em = pg_catalog.now()
+  WHERE c.id = p_cupom_id
+  RETURNING c.usos INTO usos_depois;
+
+  IF cup.max_usos IS NOT NULL AND usos_depois > cup.max_usos THEN
+    revisao := true;
+    motivo := COALESCE(motivo, 'cupom_acima_limite');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'revisao', revisao,
+    'motivo', motivo,
+    'usos', usos_depois,
+    'max_usos', cup.max_usos,
+    'ativo', cup.ativo
+  );
 END;
 $fn$;
+
+CREATE OR REPLACE FUNCTION private.marcar_cupom_revisao(p_pedido_id uuid, p_motivo text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $fn$
+DECLARE
+  texto text;
+  notas text;
+BEGIN
+  IF p_pedido_id IS NULL THEN
+    RETURN;
+  END IF;
+
+  texto := CASE p_motivo
+    WHEN 'cupom_inativo' THEN 'Cupom estava inativo quando o pagamento confirmou. Revisar usos.'
+    WHEN 'cupom_acima_limite' THEN 'Pagamento confirmado com cupom acima do limite de usos. Revisar.'
+    WHEN 'cupom_ausente' THEN 'Pagamento confirmado, mas o cupom não foi encontrado. Revisar.'
+    ELSE 'Pagamento confirmado com cupom pedindo revisão (' || COALESCE(p_motivo, '?') || ').'
+  END;
+
+  SELECT ped.notas_internas
+  INTO notas
+  FROM public.pedidos AS ped
+  WHERE ped.id = p_pedido_id;
+
+  IF notas IS NOT NULL AND position(texto in notas) > 0 THEN
+    UPDATE public.pedidos
+    SET cupom_revisao = true
+    WHERE id = p_pedido_id;
+    RETURN;
+  END IF;
+
+  UPDATE public.pedidos
+  SET cupom_revisao = true,
+      notas_internas = CASE
+        WHEN notas IS NULL OR pg_catalog.btrim(notas) = '' THEN texto
+        ELSE notas || E'\n' || texto
+      END
+  WHERE id = p_pedido_id;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION private.marcar_cupom_revisao(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.marcar_cupom_revisao(uuid, text) TO service_role;
 
 REVOKE ALL ON FUNCTION private.consumir_uso_cupom(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION private.consumir_uso_cupom(uuid) TO service_role;
@@ -426,6 +524,11 @@ BEGIN
   endereco := NULLIF(payload->'endereco', 'null'::jsonb);
   bruto := payload->'itens';
   cupom_codigo := private.normalizar_cupom_codigo(payload->>'cupom_codigo');
+
+  -- Cupom exige CPF válido (envio ou retirada), para um-por-cliente e auditoria.
+  IF cupom_codigo IS NOT NULL AND cpf IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cpf');
+  END IF;
 
   IF char_length(nome) < 2 OR char_length(nome) > 120 THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'pedido_invalido');
@@ -868,14 +971,8 @@ BEGIN
 
     IF ped.cupom_id IS NOT NULL THEN
       cupom_ok := private.consumir_uso_cupom(ped.cupom_id);
-      IF cupom_ok->>'ok' <> 'true' THEN
-        UPDATE public.pedidos
-        SET mp_order_id = COALESCE(ped.mp_order_id, p_mp_order_id),
-            mp_payment_id = COALESCE(ped.mp_payment_id, p_mp_payment_id),
-            mp_status = p_mp_status,
-            mp_status_detail = p_mp_status_detail
-        WHERE id = ped.id;
-        RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_esgotado', 'status', ped.status);
+      IF cupom_ok->>'revisao' = 'true' THEN
+        PERFORM private.marcar_cupom_revisao(ped.id, cupom_ok->>'motivo');
       END IF;
     END IF;
 
@@ -908,7 +1005,11 @@ BEGIN
         mp_status_detail = p_mp_status_detail
     WHERE id = ped.id;
 
-    RETURN pg_catalog.jsonb_build_object('ok', true, 'status', 'pago');
+    RETURN pg_catalog.jsonb_build_object(
+      'ok', true,
+      'status', 'pago',
+      'cupom_revisao', COALESCE((cupom_ok->>'revisao')::boolean, false)
+    );
   END IF;
 
   IF p_acao = 'pago' AND ped.status IN ('expirado', 'cancelado', 'recusado') THEN
@@ -941,14 +1042,8 @@ BEGIN
 
     IF ped.cupom_id IS NOT NULL THEN
       cupom_ok := private.consumir_uso_cupom(ped.cupom_id);
-      IF cupom_ok->>'ok' <> 'true' THEN
-        UPDATE public.pedidos
-        SET mp_order_id = COALESCE(ped.mp_order_id, p_mp_order_id),
-            mp_payment_id = COALESCE(ped.mp_payment_id, p_mp_payment_id),
-            mp_status = p_mp_status,
-            mp_status_detail = p_mp_status_detail
-        WHERE id = ped.id;
-        RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_esgotado', 'status', ped.status);
+      IF cupom_ok->>'revisao' = 'true' THEN
+        PERFORM private.marcar_cupom_revisao(ped.id, cupom_ok->>'motivo');
       END IF;
     END IF;
 
@@ -979,7 +1074,12 @@ BEGIN
         mp_status_detail = p_mp_status_detail
     WHERE id = ped.id;
 
-    RETURN pg_catalog.jsonb_build_object('ok', true, 'status', 'pago', 'tarde', true);
+    RETURN pg_catalog.jsonb_build_object(
+      'ok', true,
+      'status', 'pago',
+      'tarde', true,
+      'cupom_revisao', COALESCE((cupom_ok->>'revisao')::boolean, false)
+    );
   END IF;
 
   IF p_acao IN ('recusado', 'expirado', 'cancelado') AND ped.status = 'pendente' THEN
@@ -1092,8 +1192,8 @@ BEGIN
 
   IF ped.cupom_id IS NOT NULL THEN
     cupom_ok := private.consumir_uso_cupom(ped.cupom_id);
-    IF cupom_ok->>'ok' <> 'true' THEN
-      RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_esgotado', 'status', ped.status);
+    IF cupom_ok->>'revisao' = 'true' THEN
+      PERFORM private.marcar_cupom_revisao(ped.id, cupom_ok->>'motivo');
     END IF;
   END IF;
 
@@ -1125,7 +1225,12 @@ BEGIN
       mp_status_detail = COALESCE(mp_status_detail, 'total_zero')
   WHERE id = ped.id;
 
-  RETURN pg_catalog.jsonb_build_object('ok', true, 'status', 'pago', 'ja', false);
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'status', 'pago',
+    'ja', false,
+    'cupom_revisao', COALESCE((cupom_ok->>'revisao')::boolean, false)
+  );
 END;
 $fn$;
 
@@ -1153,15 +1258,15 @@ DECLARE
   prod_ativo boolean;
   email text;
   cpf text;
-  codigo text;
+  codigo_norm text;
   avaliacao jsonb;
 BEGIN
   IF payload IS NULL OR pg_catalog.jsonb_typeof(payload) <> 'object' THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'pedido_invalido');
   END IF;
 
-  codigo := private.normalizar_cupom_codigo(payload->>'codigo');
-  IF codigo IS NULL THEN
+  codigo_norm := private.normalizar_cupom_codigo(payload->>'codigo');
+  IF codigo_norm IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'cupom_invalido');
   END IF;
 
@@ -1217,7 +1322,7 @@ BEGIN
   END IF;
 
   combo := public.calcular_preco_centavos(qtd_total);
-  avaliacao := private.avaliar_cupom(codigo, combo, qtd_total, email, cpf, false, NULL);
+  avaliacao := private.avaliar_cupom(codigo_norm, combo, qtd_total, email, cpf, false, NULL);
   IF avaliacao->>'ok' <> 'true' THEN
     RETURN avaliacao;
   END IF;
@@ -1250,15 +1355,15 @@ SECURITY DEFINER
 SET search_path = pg_catalog
 AS $fn$
 DECLARE
-  codigo text;
+  codigo_norm text;
   novo uuid;
 BEGIN
   IF NOT (SELECT public.is_admin()) THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'nao_autorizado');
   END IF;
 
-  codigo := private.normalizar_cupom_codigo(p_codigo);
-  IF codigo IS NULL OR codigo !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
+  codigo_norm := private.normalizar_cupom_codigo(p_codigo);
+  IF codigo_norm IS NULL OR codigo_norm !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'codigo');
   END IF;
   IF p_percentual IS NULL OR p_percentual < 1 OR p_percentual > 100 THEN
@@ -1275,7 +1380,7 @@ BEGIN
     INSERT INTO public.cupons (
       codigo, percentual, max_usos, max_velas, expira_em, um_por_cliente, ativo
     ) VALUES (
-      codigo,
+      codigo_norm,
       p_percentual,
       p_max_usos,
       p_max_velas,
@@ -1313,10 +1418,10 @@ SET search_path = pg_catalog
 AS $fn$
 DECLARE
   cup public.cupons%ROWTYPE;
-  codigo text;
-  max_usos integer;
-  max_velas integer;
-  expira timestamptz;
+  codigo_norm text;
+  max_usos_novo integer;
+  max_velas_novo integer;
+  expira_novo timestamptz;
 BEGIN
   IF NOT (SELECT public.is_admin()) THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'nao_autorizado');
@@ -1325,15 +1430,15 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'pedido_invalido');
   END IF;
 
-  SELECT * INTO cup FROM public.cupons WHERE id = p_id FOR UPDATE;
+  SELECT * INTO cup FROM public.cupons AS c WHERE c.id = p_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'nao_encontrado');
   END IF;
 
-  codigo := cup.codigo;
+  codigo_norm := cup.codigo;
   IF p_codigo IS NOT NULL THEN
-    codigo := private.normalizar_cupom_codigo(p_codigo);
-    IF codigo IS NULL OR codigo !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
+    codigo_norm := private.normalizar_cupom_codigo(p_codigo);
+    IF codigo_norm IS NULL OR codigo_norm !~ '^[A-Z0-9][A-Z0-9_-]{1,39}$' THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'codigo');
     END IF;
   END IF;
@@ -1343,46 +1448,46 @@ BEGIN
   END IF;
 
   IF p_limpar_max_usos THEN
-    max_usos := NULL;
+    max_usos_novo := NULL;
   ELSIF p_max_usos IS NOT NULL THEN
     IF p_max_usos < 1 OR p_max_usos < cup.usos THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'max_usos');
     END IF;
-    max_usos := p_max_usos;
+    max_usos_novo := p_max_usos;
   ELSE
-    max_usos := cup.max_usos;
+    max_usos_novo := cup.max_usos;
   END IF;
 
   IF p_limpar_max_velas THEN
-    max_velas := NULL;
+    max_velas_novo := NULL;
   ELSIF p_max_velas IS NOT NULL THEN
     IF p_max_velas < 1 OR p_max_velas > 99 THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'max_velas');
     END IF;
-    max_velas := p_max_velas;
+    max_velas_novo := p_max_velas;
   ELSE
-    max_velas := cup.max_velas;
+    max_velas_novo := cup.max_velas;
   END IF;
 
   IF p_limpar_expira_em THEN
-    expira := NULL;
+    expira_novo := NULL;
   ELSIF p_expira_em IS NOT NULL THEN
-    expira := p_expira_em;
+    expira_novo := p_expira_em;
   ELSE
-    expira := cup.expira_em;
+    expira_novo := cup.expira_em;
   END IF;
 
   BEGIN
-    UPDATE public.cupons
-    SET codigo = codigo,
-        percentual = COALESCE(p_percentual, percentual),
-        max_usos = max_usos,
-        max_velas = max_velas,
-        expira_em = expira,
-        um_por_cliente = COALESCE(p_um_por_cliente, um_por_cliente),
-        ativo = COALESCE(p_ativo, ativo),
+    UPDATE public.cupons AS c
+    SET codigo = codigo_norm,
+        percentual = COALESCE(p_percentual, c.percentual),
+        max_usos = max_usos_novo,
+        max_velas = max_velas_novo,
+        expira_em = expira_novo,
+        um_por_cliente = COALESCE(p_um_por_cliente, c.um_por_cliente),
+        ativo = COALESCE(p_ativo, c.ativo),
         atualizado_em = pg_catalog.now()
-    WHERE id = cup.id;
+    WHERE c.id = cup.id;
   EXCEPTION
     WHEN unique_violation THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'erro', 'codigo_duplicado');

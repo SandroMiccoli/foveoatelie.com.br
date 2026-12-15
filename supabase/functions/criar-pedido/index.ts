@@ -74,6 +74,7 @@ Deno.serve(async (req) => {
   const pedido = lerPedido(corpo);
   if (!pedido) return json(origin, 400, { erro: "pedido_invalido" });
   if (pedido.entrega_tipo === "envio" && !pedido.cliente_cpf) return json(origin, 400, { erro: "cpf" });
+  if (pedido.cupom_codigo && !pedido.cliente_cpf) return json(origin, 400, { erro: "cpf" });
 
   const itens = lerItens(corpo);
   if (!itens) return json(origin, 400, { erro: "pedido_invalido" });

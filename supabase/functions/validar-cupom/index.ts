@@ -8,8 +8,34 @@ import { normalizarCupomCodigo } from "../_shared/pedido.ts";
 const LIMITE_CORPO = 8000;
 const LIMITE_ITENS = 20;
 const LIMITE_QTD = 99;
+// Limite simples por IP (instância): evita força bruta de códigos.
+const LIMITE_TENTATIVAS = 30;
+const JANELA_MS = 60_000;
+const tentativasPorIp = new Map<string, { n: number; reset: number }>();
 
 type ItemCliente = { produto_id: string; qtd: number };
+
+function ipDoPedido(req: Request): string {
+  const encaminhado = req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "";
+  const primeiro = encaminhado.split(",")[0]?.trim() || "";
+  return primeiro || "desconhecido";
+}
+
+function excedeuLimite(ip: string): boolean {
+  const agora = Date.now();
+  let entrada = tentativasPorIp.get(ip);
+  if (!entrada || agora >= entrada.reset) {
+    entrada = { n: 0, reset: agora + JANELA_MS };
+    tentativasPorIp.set(ip, entrada);
+  }
+  entrada.n += 1;
+  if (tentativasPorIp.size > 5000) {
+    for (const [chave, valor] of tentativasPorIp) {
+      if (agora >= valor.reset) tentativasPorIp.delete(chave);
+    }
+  }
+  return entrada.n > LIMITE_TENTATIVAS;
+}
 
 Deno.serve(async (req) => {
   const origin = req.headers.get("Origin");
@@ -19,6 +45,10 @@ Deno.serve(async (req) => {
   }
   if (origin && !origemPermitida(origin)) return json(origin, 403, { erro: "origem" });
   if (req.method !== "POST") return json(origin, 405, { erro: "metodo" });
+
+  if (excedeuLimite(ipDoPedido(req))) {
+    return json(origin, 429, { erro: "cupom_indisponivel" });
+  }
 
   const cred = credenciaisSupabase();
   if (!cred) return json(origin, 503, { erro: "cupom_indisponivel" });

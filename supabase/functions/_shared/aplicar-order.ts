@@ -59,6 +59,10 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
   }
   if (erro === "sem_estoque") {
     console.error(origem + ": pago sem estoque", pedidoId ?? orderId);
+  } else if (erro === "cupom_esgotado" || erro.startsWith("cupom_")) {
+    // Pagamento confirmado não deve 500 por cupom (MP re-tenta sem parar).
+    // A RPC marca o pedido como pago e sinaliza revisão quando preciso.
+    console.error(origem + ": cupom no retorno (sem 500)", erro, pedidoId ?? orderId);
   } else if (erro && erro !== "nao_encontrado") {
     console.error(origem + ":", erro, pedidoId ?? orderId);
     return { situacao: "falha", http: 500, motivo: erro };

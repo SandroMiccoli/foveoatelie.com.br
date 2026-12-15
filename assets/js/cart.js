@@ -466,8 +466,7 @@ window.FoveoCart = (function () {
     sincronizarEndereco();
     desenharCupomUi();
     if (cupomAplicado && totalAtivo > 0) {
-      var assinaturaAgora = assinaturaDaSacola(carrinho) + "|" + (cupomAplicado.codigo || "");
-      if (assinaturaAgora !== assinaturaCupomOk) revalidarCupomSilencioso();
+      if (assinaturaCupomCompleta() !== assinaturaCupomOk) revalidarCupomSilencioso();
     }
   }
 
@@ -1002,6 +1001,7 @@ window.FoveoCart = (function () {
     dom.nome.value = comprador.nome || "";
     if (dom.email) dom.email.value = comprador.email || "";
     if (dom.telefone) dom.telefone.value = mascararTelefone(comprador.telefone || "");
+    if (dom.cpf) dom.cpf.value = mascararCpf(comprador.cpf || "");
     if (dom.logradouro) dom.logradouro.value = comprador.logradouro || "";
     if (dom.numero) dom.numero.value = comprador.numero || "";
     if (dom.complemento) dom.complemento.value = comprador.complemento || "";
@@ -1010,15 +1010,40 @@ window.FoveoCart = (function () {
     if (dom.uf) dom.uf.value = (comprador.uf || "").toUpperCase();
   }
 
+  function assinaturaCupomCliente() {
+    var email = (comprador.email || "").trim().toLowerCase();
+    var cpf = digitosCpf(comprador.cpf || "");
+    return email + "|" + cpf;
+  }
+
+  function assinaturaCupomCompleta() {
+    return assinaturaDaSacola(carrinho) + "|" + ((cupomAplicado && cupomAplicado.codigo) || "") + "|" + assinaturaCupomCliente();
+  }
+
   function entregaEhRetirada() {
     return !!(freteEscolhido && freteEscolhido.id === ID_RETIRADA);
   }
 
+  function precisaCpf() {
+    if (cupomAplicado) return true;
+    return !!(freteEscolhido && !entregaEhRetirada());
+  }
+
   function sincronizarEndereco() {
-    var mostra = !!(dom.dados && !dom.dados.hidden && freteEscolhido && !entregaEhRetirada());
-    if (dom.endereco) dom.endereco.hidden = !mostra;
-    if (dom.cpfCampo) dom.cpfCampo.hidden = !mostra;
-    if (dom.cpf) dom.cpf.required = mostra;
+    var mostraEndereco = !!(dom.dados && !dom.dados.hidden && freteEscolhido && !entregaEhRetirada());
+    var mostraCpf = !!(dom.dados && !dom.dados.hidden && precisaCpf());
+    if (dom.endereco) dom.endereco.hidden = !mostraEndereco;
+    if (dom.cpfCampo) dom.cpfCampo.hidden = !mostraCpf;
+    if (dom.cpf) dom.cpf.required = mostraCpf;
+    if (dom.cpfAjuda) {
+      if (cupomAplicado && (!freteEscolhido || entregaEhRetirada())) {
+        dom.cpfAjuda.textContent = "Pedido com cupom: o CPF identifica o uso (também na retirada em BH).";
+      } else if (cupomAplicado) {
+        dom.cpfAjuda.textContent = "Necessário para o cupom e para emitir a etiqueta de envio.";
+      } else {
+        dom.cpfAjuda.textContent = "Necessário para emitir a etiqueta de envio.";
+      }
+    }
   }
 
   function digitosTelefone(valor) {
@@ -1090,9 +1115,17 @@ window.FoveoCart = (function () {
     if (alvo === dom.telefone && dom.telefone) remascarar(dom.telefone, mascararTelefone);
     if (alvo === dom.cpf && dom.cpf) remascarar(dom.cpf, mascararCpf);
     if (alvo === dom.uf && dom.uf) dom.uf.value = dom.uf.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    var identidadeAntes = assinaturaCupomCliente();
     lerCompradorDoForm();
     invalidarChave();
     salvarEstado();
+    if (
+      cupomAplicado &&
+      (alvo === dom.email || alvo === dom.cpf) &&
+      assinaturaCupomCliente() !== identidadeAntes
+    ) {
+      revalidarCupomSilencioso();
+    }
   }
 
   function preencherEnderecoViaCep(dados) {
@@ -1172,7 +1205,7 @@ window.FoveoCart = (function () {
     if (codigo === "cupom_expirado") return "Este cupom expirou.";
     if (codigo === "cupom_esgotado") return "Este cupom atingiu o limite de usos.";
     if (codigo === "cupom_ja_usado") return "Você já usou este cupom.";
-    if (codigo === "cupom_cliente") return "Informe o e-mail para usar este cupom.";
+    if (codigo === "cupom_cliente") return "Informe o e-mail e o CPF para usar este cupom.";
     if (codigo === "cupom_invalido") return "Cupom inválido.";
     if (codigo === "cupom_indisponivel") return "Não conseguimos validar o cupom agora. Tente de novo.";
     return "Não conseguimos aplicar o cupom. Tente de novo.";
@@ -1182,7 +1215,11 @@ window.FoveoCart = (function () {
     if (codigo === "estoque") return "A quantidade de alguma vela mudou. Atualize a página para ver o estoque.";
     if (codigo === "frete_opcao") return "Essa opção de frete não está mais disponível. Calcule de novo.";
     if (codigo === "cotacao_indisponivel") return "Não conseguimos calcular o frete agora. Tente de novo em instantes.";
-    if (codigo === "cpf") return "Confira o CPF. Ele é necessário para o envio.";
+    if (codigo === "cpf") {
+      return cupomAplicado
+        ? "Confira o CPF. Com cupom ele é obrigatório (também na retirada)."
+        : "Confira o CPF. Ele é necessário para o envio.";
+    }
     if (codigo === "idempotencia") return "Não conseguimos retomar esse pagamento. Tente de novo.";
     if (
       codigo === "cupom_invalido" ||
@@ -1261,6 +1298,7 @@ window.FoveoCart = (function () {
     if (dom.cupomCodigo && !silencioso) dom.cupomCodigo.value = "";
     if (!silencioso) mostrarStatusCupom("", false);
     desenharCupomUi();
+    sincronizarEndereco();
     desenharTotaisVisiveis();
     invalidarChave();
     salvarEstado();
@@ -1275,11 +1313,12 @@ window.FoveoCart = (function () {
       max_velas: maxVelas,
       desconto_centavos: Math.round(Number(dados.desconto_centavos)) || 0
     };
-    assinaturaCupomOk = assinaturaDaSacola(carrinho) + "|" + cupomAplicado.codigo;
+    assinaturaCupomOk = assinaturaCupomCompleta();
     if (dom.cupomCodigo) dom.cupomCodigo.value = cupomAplicado.codigo;
     if (!silencioso) mostrarStatusCupom("Cupom aplicado.", true);
     else mostrarStatusCupom("", false);
     desenharCupomUi();
+    sincronizarEndereco();
     desenharTotaisVisiveis();
     invalidarChave();
     salvarEstado();
@@ -1405,9 +1444,20 @@ window.FoveoCart = (function () {
     if (!emailValido(comprador.email)) falhar(dom.email, "Confira o e-mail.");
     if (digitosTelefone(comprador.telefone).length < 10) falhar(dom.telefone, "Confira o WhatsApp, com DDD.");
 
+    if (precisaCpf()) {
+      if (!digitosCpf(comprador.cpf)) {
+        falhar(
+          dom.cpf,
+          cupomAplicado
+            ? "Informe o CPF para usar o cupom."
+            : "Informe o CPF para o envio."
+        );
+      } else if (!cpfValido(comprador.cpf)) {
+        falhar(dom.cpf, "CPF inválido. Confira os números.");
+      }
+    }
+
     if (freteEscolhido && !entregaEhRetirada()) {
-      if (!digitosCpf(comprador.cpf)) falhar(dom.cpf, "Informe o CPF para o envio.");
-      else if (!cpfValido(comprador.cpf)) falhar(dom.cpf, "CPF inválido. Confira os números.");
       if (comprador.logradouro.trim().length < 2) falhar(dom.logradouro, "Preencha o endereço de entrega.");
       if (!comprador.numero.trim()) falhar(dom.numero, "Preencha o endereço de entrega.");
       if (comprador.bairro.trim().length < 1) falhar(dom.bairro, "Preencha o endereço de entrega.");
@@ -1448,7 +1498,9 @@ window.FoveoCart = (function () {
       email: comprador.email.trim(),
       telefone: digitosTelefone(comprador.telefone)
     };
-    if (entrega.tipo === "envio") dadosComprador.cpf = digitosCpf(comprador.cpf);
+    if (entrega.tipo === "envio" || cupomAplicado) {
+      dadosComprador.cpf = digitosCpf(comprador.cpf);
+    }
     var corpo = {
       idempotency_key: chaveCheckout(),
       comprador: dadosComprador,
@@ -2107,6 +2159,7 @@ window.FoveoCart = (function () {
       telefone: document.getElementById("cart-telefone"),
       cpfCampo: document.getElementById("cart-cpf-campo"),
       cpf: document.getElementById("cart-cpf"),
+      cpfAjuda: document.getElementById("cart-cpf-ajuda"),
       logradouro: document.getElementById("cart-logradouro"),
       numero: document.getElementById("cart-numero"),
       complemento: document.getElementById("cart-complemento"),

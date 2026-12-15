@@ -15,7 +15,9 @@ Arquivos, nesta ordem, no SQL editor:
 - `supabase/migrations/20261119100000_checkout_mercado_pago.sql`
 - `supabase/migrations/20261119180000_pedido_codigo.sql`
 - (painel admin, se ainda não rodou) as migrations `20261119230000` em diante no branch `admin`
-- `supabase/migrations/20261215120000_cupons.sql` — cupons percentuais, colunas no pedido, `validar_cupom`, `confirmar_pedido_gratis` e RPCs do painel
+- `supabase/migrations/20261215120000_cupons.sql` — cupons percentuais (N velas fora do combo), colunas no pedido, `validar_cupom`, `confirmar_pedido_gratis` e RPCs do painel. O desconto percentual usa divisão inteira (trunca a favor da loja).
+
+Ordem de publicação dos cupons: (1) migration SQL no projeto, (2) functions `criar-pedido`, `consultar-pedido`, `validar-cupom` (e o shared que elas usam), (3) site/checkout, (4) admin. Nunca publicar o admin pedindo `cupom_*` antes da migration.
 
 Cupons: o desconto é só sobre as velas (depois do combo). Frete nunca entra. `usos` sobe só quando o pedido vira `pago` (webhook ou pedido grátis com 100% + retirada). Pedidos `pendente` vigentes contam no teto sem consumir o uso, para duas pessoas não passarem do limite ao mesmo tempo.
 
