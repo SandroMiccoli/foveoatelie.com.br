@@ -995,7 +995,7 @@ function painelDetalhe(pedido) {
         ? campoDetalhe("Desconto do cupom", tracoOu(formatarPreco(pedido.cupom_desconto_centavos)))
         : null,
       pedido.cupom_revisao
-        ? campoDetalhe("Revisão do cupom", "Sim — conferir usos e notas internas")
+        ? campoDetalhe("Revisão do cupom", "Sim: conferir usos e notas internas")
         : null,
       campoDetalhe("Frete", tracoOu(formatarPreco(pedido.frete_centavos))),
       campoDetalhe("Total", tracoOu(formatarPreco(pedido.total_centavos))),
