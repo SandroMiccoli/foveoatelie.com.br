@@ -25,6 +25,8 @@ import {
   resumoEtiquetas,
   rotuloMeStatus,
   listarPedidos,
+  selectPedidosPareceSemCupom,
+  SELECT_PEDIDOS_SEM_CUPOM,
   confirmarReembolso,
   mensagemApagarTeste,
   mensagemCancelar,
@@ -437,6 +439,41 @@ test("lista de pedidos usa o token da sessão, não a chave sozinha", async () =
   assert.equal(lista.ok, true);
   assert.equal(lista.linhas[0].teste, true);
   assert.equal(autorizacao, "Bearer token-da-sessao");
+});
+
+test("lista de pedidos tolera ausência das colunas de cupom", async () => {
+  assert.equal(
+    selectPedidosPareceSemCupom(400, { message: "column pedidos.cupom_codigo does not exist", code: "42703" }),
+    true,
+  );
+  assert.equal(selectPedidosPareceSemCupom(500, { message: "boom" }), false);
+  assert.match(SELECT_PEDIDOS_SEM_CUPOM, /total_centavos/);
+  assert.doesNotMatch(SELECT_PEDIDOS_SEM_CUPOM, /cupom_codigo/);
+
+  const urls = [];
+  const fetchLista = async (url) => {
+    urls.push(String(url));
+    if (urls.length === 1) {
+      return resposta(400, { message: "column pedidos.cupom_codigo does not exist", code: "42703" });
+    }
+    return resposta(200, [{
+      id: "11111111-1111-1111-1111-111111111111",
+      codigo: "261119009",
+      created_at: "2026-11-19T17:00:00.000Z",
+      cliente_nome: "Ana",
+      total_centavos: 15000,
+      status: "pago",
+      itens: [],
+      entrega_tipo: "retirada",
+    }]);
+  };
+  const lista = await listarPedidos({ url: "https://exemplo", anonKey: "chave" }, "tok", fetchLista);
+  assert.equal(lista.ok, true);
+  assert.equal(lista.linhas[0].cupom_codigo, "");
+  assert.equal(lista.linhas[0].cupom_revisao, false);
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /select=/);
+  assert.doesNotMatch(urls[1], /cupom_codigo/);
 });
 
 test("alterar status, apagar teste e reembolso chamam os endpoints certos", async () => {

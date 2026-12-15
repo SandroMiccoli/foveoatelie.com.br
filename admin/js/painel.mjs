@@ -89,7 +89,9 @@ const DIAS_SEMANA = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const FOLGA_MS = 60_000;
 
-export const SELECT_PEDIDOS = [
+// Campos de cupom são opcionais: se a migration ainda não rodou, o painel
+// tenta de novo sem eles em vez de quebrar a lista de pedidos.
+const CAMPOS_PEDIDO_BASE = [
   "id",
   "codigo",
   "created_at",
@@ -104,8 +106,6 @@ export const SELECT_PEDIDOS = [
   "frete_centavos",
   "subtotal_centavos",
   "desconto_centavos",
-  "cupom_codigo",
-  "cupom_desconto_centavos",
   "total_centavos",
   "status",
   "teste",
@@ -125,7 +125,24 @@ export const SELECT_PEDIDOS = [
   "etiqueta_em",
   "embalado_em",
   "origem",
-].join(",");
+];
+
+const CAMPOS_PEDIDO_CUPOM = [
+  "cupom_codigo",
+  "cupom_desconto_centavos",
+  "cupom_revisao",
+];
+
+export const SELECT_PEDIDOS = CAMPOS_PEDIDO_BASE.concat(CAMPOS_PEDIDO_CUPOM).join(",");
+export const SELECT_PEDIDOS_SEM_CUPOM = CAMPOS_PEDIDO_BASE.join(",");
+
+export function selectPedidosPareceSemCupom(status, corpo) {
+  if (status !== 400 && status !== 404) return false;
+  const texto = typeof corpo === "string"
+    ? corpo
+    : (corpo && typeof corpo === "object" ? JSON.stringify(corpo) : "");
+  return /cupom_codigo|cupom_desconto_centavos|cupom_revisao|PGRST204|does not exist/i.test(texto);
+}
 
 export function emailEhAdmin(email) {
   return String(email || "").trim().toLowerCase() === EMAIL_ADMIN;
@@ -358,6 +375,7 @@ export function normalizarPedido(row) {
     desconto_centavos: centavosOuNulo(row.desconto_centavos),
     cupom_codigo: textoOuVazio(row.cupom_codigo).toUpperCase(),
     cupom_desconto_centavos: centavosOuNulo(row.cupom_desconto_centavos),
+    cupom_revisao: row.cupom_revisao === true,
     total_centavos: centavosOuNulo(row.total_centavos),
     status: typeof row.status === "string" ? row.status : "",
     teste: row.teste === true,
@@ -1593,26 +1611,40 @@ export async function sair(config, accessToken, fetchImpl) {
   }
 }
 
-export async function listarPedidos(config, accessToken, fetchImpl, signal) {
-  const query = new URLSearchParams({
-    select: SELECT_PEDIDOS,
-    order: "created_at.desc",
-  });
-  let res;
-  try {
-    res = await fetchImpl(config.url + "/rest/v1/pedidos?" + query.toString(), {
-      headers: cabecalhos(config, accessToken),
-      signal,
+async function buscarListaPedidos(config, accessToken, fetchImpl, signal, extras = {}) {
+  const tentar = async (select) => {
+    const query = new URLSearchParams({
+      select,
+      order: extras.order || "created_at.desc",
     });
-  } catch (err) {
-    if (err && err.name === "AbortError") return { ok: false, abortado: true };
-    return { ok: false, rede: true };
+    if (extras.status) query.set("status", extras.status);
+    let res;
+    try {
+      res = await fetchImpl(config.url + "/rest/v1/pedidos?" + query.toString(), {
+        headers: cabecalhos(config, accessToken),
+        signal,
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") return { ok: false, abortado: true };
+      return { ok: false, rede: true };
+    }
+    const corpo = await lerCorpo(res);
+    if (!res.ok) return { ok: false, status: res.status, body: corpo };
+    if (!Array.isArray(corpo)) return { ok: false, status: res.status, body: corpo };
+    return { ok: true, linhas: corpo };
+  };
+
+  let resposta = await tentar(SELECT_PEDIDOS);
+  if (!resposta.ok && !resposta.rede && !resposta.abortado
+      && selectPedidosPareceSemCupom(resposta.status, resposta.body)) {
+    resposta = await tentar(SELECT_PEDIDOS_SEM_CUPOM);
   }
-  const corpo = await lerCorpo(res);
-  if (!res.ok) return { ok: false, status: res.status, body: corpo };
-  if (!Array.isArray(corpo)) return { ok: false, status: res.status, body: corpo };
-  const linhas = corpo.map(normalizarPedido).filter(Boolean);
-  return { ok: true, linhas };
+  if (!resposta.ok) return resposta;
+  return { ok: true, linhas: resposta.linhas.map(normalizarPedido).filter(Boolean) };
+}
+
+export async function listarPedidos(config, accessToken, fetchImpl, signal) {
+  return buscarListaPedidos(config, accessToken, fetchImpl, signal);
 }
 
 export async function listarHistorico(config, accessToken, pedidoId, fetchImpl, signal) {
@@ -1676,20 +1708,10 @@ export async function desfazerEmbalado(config, accessToken, pedidoId, fetchImpl)
 
 /** Pedidos pagos ainda no ateliê, embalados ou não. Quem separa é pedidoParaEmbalar. */
 export async function listarPedidosParaEmbalar(config, accessToken, fetchImpl, signal) {
-  const query = new URLSearchParams({
-    select: SELECT_PEDIDOS,
+  return buscarListaPedidos(config, accessToken, fetchImpl, signal, {
     status: "in.(" + STATUS_PARA_EMBALAR.join(",") + ")",
     order: "pago_em.asc",
   });
-  const resposta = await lerTabela(
-    config,
-    accessToken,
-    "/rest/v1/pedidos?" + query.toString(),
-    fetchImpl,
-    signal,
-  );
-  if (!resposta.ok) return resposta;
-  return { ok: true, linhas: resposta.linhas.map(normalizarPedido).filter(Boolean) };
 }
 
 export async function salvarNotasPedido(config, accessToken, pedidoId, notas, fetchImpl) {
