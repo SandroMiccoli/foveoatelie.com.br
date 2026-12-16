@@ -70,6 +70,9 @@ Deno.serve(async (req) => {
   const mpDetail = typeof row.mp_status_detail === "string" ? row.mp_status_detail : "";
   const retentativa = status === "pendente" && (retentativaViva || retentativaDePagamento(mpStatus, mpDetail));
 
+  const cupomCodigo = typeof row.cupom_codigo === "string" ? row.cupom_codigo.trim() : "";
+  const cupomDesconto = centavos(row.cupom_desconto_centavos);
+
   return json(origin, 200, {
     numero: numeroDoPedido(row.codigo, pedidoId),
     status,
@@ -78,6 +81,8 @@ Deno.serve(async (req) => {
     itens: itensPublicos(row.itens),
     subtotal_centavos: centavos(row.subtotal_centavos),
     desconto_centavos: centavos(row.desconto_centavos),
+    cupom_codigo: cupomCodigo || null,
+    cupom_desconto_centavos: cupomDesconto,
     frete: fretePublico(row, entrega),
     total_centavos: centavos(row.total_centavos),
     data_postagem: quando ? dataPostagem(quando) : null,
@@ -165,6 +170,8 @@ async function buscarPedido(
     "itens",
     "subtotal_centavos",
     "desconto_centavos",
+    "cupom_codigo",
+    "cupom_desconto_centavos",
     "frete_centavos",
     "total_centavos",
     "frete",

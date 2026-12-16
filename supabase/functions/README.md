@@ -14,6 +14,12 @@ Arquivos, nesta ordem, no SQL editor:
 
 - `supabase/migrations/20261119100000_checkout_mercado_pago.sql`
 - `supabase/migrations/20261119180000_pedido_codigo.sql`
+- (painel admin, se ainda não rodou) as migrations `20261119230000` em diante no branch `admin`
+- `supabase/migrations/20261215120000_cupons.sql` — cupons percentuais (N velas fora do combo), colunas no pedido, `validar_cupom`, `confirmar_pedido_gratis` e RPCs do painel. O desconto percentual usa divisão inteira (trunca a favor da loja).
+
+Ordem de publicação dos cupons: (1) migration SQL no projeto, (2) functions `criar-pedido`, `consultar-pedido`, `validar-cupom` (e o shared que elas usam), (3) site/checkout, (4) admin. Nunca publicar o admin pedindo `cupom_*` antes da migration.
+
+Cupons: o desconto é só sobre as velas (depois do combo). Frete nunca entra. `usos` sobe só quando o pedido vira `pago` (webhook ou pedido grátis com 100% + retirada). Pedidos `pendente` vigentes contam no teto sem consumir o uso, para duas pessoas não passarem do limite ao mesmo tempo.
 
 O segundo acrescenta `pedidos.codigo` (`YYMMDDNNN`), preenche os pedidos que já existem e gera o próximo num gatilho. A sequência recomeça todo dia.
 
@@ -59,6 +65,8 @@ supabase functions deploy criar-pedido --project-ref bbksditqlgdjftwowtje --no-v
 supabase functions deploy webhook-mercado-pago --project-ref bbksditqlgdjftwowtje --no-verify-jwt
 
 supabase functions deploy consultar-pedido --project-ref bbksditqlgdjftwowtje --no-verify-jwt
+
+supabase functions deploy validar-cupom --project-ref bbksditqlgdjftwowtje --no-verify-jwt
 ```
 
 `--no-verify-jwt` está também em `supabase/config.toml`. A sacola manda a chave publishable, que não é um JWT. O Mercado Pago chama o webhook sem JWT.
@@ -68,6 +76,7 @@ URLs:
 - criar pedido: `https://bbksditqlgdjftwowtje.supabase.co/functions/v1/criar-pedido`
 - webhook: `https://bbksditqlgdjftwowtje.supabase.co/functions/v1/webhook-mercado-pago`
 - consultar pedido: `https://bbksditqlgdjftwowtje.supabase.co/functions/v1/consultar-pedido`
+- validar cupom: `https://bbksditqlgdjftwowtje.supabase.co/functions/v1/validar-cupom`
 
 ## Webhook no painel
 

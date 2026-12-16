@@ -125,6 +125,31 @@
     return row;
   }
 
+  function linhasDescontoDoResumo(dados) {
+    var lib = window.FoveoCupomDesconto;
+    var qtd = 0;
+    var unitario = 6000;
+    (dados.itens || []).forEach(function (item) {
+      var itemQtd = Math.round(Number(item.qtd)) || 0;
+      if (itemQtd > 0) qtd += itemQtd;
+      var preco = Math.round(Number(item.preco_unitario_centavos));
+      if (isFinite(preco) && preco > 0) unitario = preco;
+    });
+    if (lib && typeof lib.linhasDescontoDoPedido === "function") {
+      return lib.linhasDescontoDoPedido({
+        subtotalCentavos: dados.subtotal_centavos,
+        descontoComboCentavos: dados.desconto_centavos,
+        descontoCupomCentavos: dados.cupom_desconto_centavos,
+        qtd: qtd,
+        unitarioCentavos: unitario
+      });
+    }
+    return {
+      combo_centavos: Math.max(0, Math.round(Number(dados.desconto_centavos)) || 0),
+      cupom_centavos: Math.max(0, Math.round(Number(dados.cupom_desconto_centavos)) || 0)
+    };
+  }
+
   function desenharResumo(dados) {
     if (!resumo) return;
     resumo.textContent = "";
@@ -152,10 +177,20 @@
     var totais = document.createElement("div");
     totais.className = "pedido-totais";
     totais.appendChild(linha("Subtotal", formatarBRL(dados.subtotal_centavos)));
-    if (dados.desconto_centavos > 0) {
-      var desconto = linha("Desconto combo", "– " + formatarBRL(dados.desconto_centavos));
+
+    var linhasDesconto = linhasDescontoDoResumo(dados);
+    if (linhasDesconto.combo_centavos > 0) {
+      var desconto = linha("Desconto combo", "– " + formatarBRL(linhasDesconto.combo_centavos));
       desconto.className += " pedido-linha--desconto";
       totais.appendChild(desconto);
+    }
+    if (linhasDesconto.cupom_centavos > 0) {
+      var rotuloCupom = dados.cupom_codigo
+        ? "Cupom " + dados.cupom_codigo
+        : "Cupom";
+      var cupom = linha(rotuloCupom, "– " + formatarBRL(linhasDesconto.cupom_centavos));
+      cupom.className += " pedido-linha--desconto";
+      totais.appendChild(cupom);
     }
     var frete = dados.frete || {};
     var freteNome = dados.entrega_tipo === "retirada"
