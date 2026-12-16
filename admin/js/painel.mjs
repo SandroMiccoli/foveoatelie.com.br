@@ -2174,6 +2174,19 @@ export function rotuloDescontoCupom(percentual, maxVelas) {
   return pct + "% no combo";
 }
 
+export {
+  calcularPrecoCentavos,
+  linhasDescontoExibicao,
+  linhasDescontoDoPedido,
+  linhasDescontoPedido,
+} from "./cupom-desconto.mjs";
+
+export function metaCupomPorCodigo(cupons, codigo) {
+  const alvo = typeof codigo === "string" ? codigo.trim().toUpperCase() : "";
+  if (!alvo || !Array.isArray(cupons)) return null;
+  return cupons.find((item) => item && item.codigo === alvo) || null;
+}
+
 export function resumoCupons(linhas) {
   const n = linhas.length;
   const ativos = linhas.filter((linha) => linha.ativo).length;

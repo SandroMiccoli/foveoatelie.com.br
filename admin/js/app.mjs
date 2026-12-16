@@ -71,6 +71,8 @@ import {
   criarCupom,
   atualizarCupom,
   mensagemDeCupom,
+  linhasDescontoPedido,
+  metaCupomPorCodigo,
   isoFimDoDiaSp,
   listarRespostas,
   marcarRespostaTeste,
@@ -889,6 +891,22 @@ function valorCpf(pedido) {
   ]);
 }
 
+function camposDescontoPedido(pedido) {
+  const meta = metaCupomPorCodigo(cuponsLista, pedido.cupom_codigo);
+  const linhas = linhasDescontoPedido(pedido, meta);
+  const campos = [];
+  if (linhas.combo_centavos > 0) {
+    campos.push(campoDetalhe("Desconto combo", tracoOu(formatarPreco(linhas.combo_centavos))));
+  }
+  if (linhas.cupom_centavos > 0) {
+    const rotulo = pedido.cupom_codigo
+      ? "Cupom " + pedido.cupom_codigo
+      : "Cupom";
+    campos.push(campoDetalhe(rotulo, tracoOu(formatarPreco(linhas.cupom_centavos))));
+  }
+  return campos;
+}
+
 function painelDetalhe(pedido) {
   if (!pedido) return null;
   const wa = linkWhatsApp(pedido.cliente_telefone);
@@ -987,13 +1005,7 @@ function painelDetalhe(pedido) {
         : null,
       campoDetalhe("Velas", tracoOu(formatarVelas(pedido.itens))),
       campoDetalhe("Subtotal", tracoOu(formatarPreco(pedido.subtotal_centavos))),
-      campoDetalhe("Desconto do combo", tracoOu(formatarPreco(pedido.desconto_centavos))),
-      pedido.cupom_codigo
-        ? campoDetalhe("Cupom", pedido.cupom_codigo)
-        : null,
-      pedido.cupom_desconto_centavos > 0
-        ? campoDetalhe("Desconto do cupom", tracoOu(formatarPreco(pedido.cupom_desconto_centavos)))
-        : null,
+      ...camposDescontoPedido(pedido),
       pedido.cupom_revisao
         ? campoDetalhe("Revisão do cupom", "Sim: conferir usos e notas internas")
         : null,
@@ -1656,6 +1668,13 @@ async function abrirPedido(id) {
   document.body.classList.add("detalhe-aberto");
   pintarRegiao();
 
+  // Meta do cupom (percentual/max_velas) desambigua o split visual.
+  if (pedido.cupom_codigo) {
+    await garantirCuponsLista();
+    if (pedidoAbertoId !== id) return;
+    pintarRegiao();
+  }
+
   const hist = await listarHistorico(config, sessao.access_token, id, fetch);
   if (pedidoAbertoId !== id) return;
   if (hist.ok) historicoAberto = hist.linhas;
@@ -2127,6 +2146,18 @@ function abrirNovoCupom() {
   pintarRegiaoCupons();
   const campo = document.getElementById("cupom-codigo");
   if (campo) campo.focus();
+}
+
+// Carrega a lista de cupons em silêncio (para o split do detalhe do pedido).
+async function garantirCuponsLista() {
+  if (cuponsLista.length || !sessao) return;
+  let resposta = await listarCupons(config, sessao.access_token, fetch);
+  const seguiu = await renovarSePreciso(resposta);
+  if (seguiu === "saiu") return;
+  if (seguiu === "renovou") {
+    resposta = await listarCupons(config, sessao.access_token, fetch);
+  }
+  if (resposta.ok) cuponsLista = resposta.linhas;
 }
 
 async function carregarCupons() {
