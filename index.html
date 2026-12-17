@@ -96,7 +96,6 @@ preload_image_wide_srcset:
     <section class="cart-cupom" id="cart-cupom" aria-labelledby="cart-cupom-title" hidden>
       <h3 class="cart-frete-title" id="cart-cupom-title">Cupom</h3>
       <form class="cart-cupom-form" id="cart-cupom-form">
-        <label class="cart-frete-label" for="cart-cupom-codigo">Código</label>
         <div class="cart-cupom-linha">
           <input
             type="text"
@@ -105,7 +104,8 @@ preload_image_wide_srcset:
             autocomplete="off"
             spellcheck="false"
             maxlength="40"
-            placeholder="Digite o cupom"
+            placeholder="Digite o código"
+            aria-label="Código do cupom"
             aria-describedby="cart-cupom-status"
           >
           <button type="submit" class="cart-frete-calc" id="cart-cupom-aplicar">Aplicar</button>
@@ -118,7 +118,7 @@ preload_image_wide_srcset:
       </form>
     </section>
 
-    <form class="cart-dados" id="cart-dados" hidden novalidate>
+    <form class="cart-dados" id="cart-dados" aria-labelledby="cart-dados-title" hidden novalidate>
       <h3 class="cart-frete-title" id="cart-dados-title">Seus dados</h3>
       <div class="cart-field">
         <label for="cart-nome">Nome</label>
