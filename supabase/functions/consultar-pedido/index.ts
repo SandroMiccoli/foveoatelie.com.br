@@ -21,6 +21,14 @@ const STATUS = new Set([
   "cancelado",
   "reembolsado",
 ]);
+const STATUS_PAGO = new Set([
+  "pago",
+  "etiqueta_gerada",
+  "enviado",
+  "entregue",
+  "pronto_retirada",
+  "retirado",
+]);
 const INTERVALO_MP_MS = 5000;
 const ultimaConsultaMp = new Map<string, number>();
 
@@ -56,7 +64,15 @@ Deno.serve(async (req) => {
   if (!row) return json(origin, 503, { erro: "consulta_indisponivel" });
 
   let retentativaViva = false;
-  if (row.status === "pendente") {
+  const statusAtual = typeof row.status === "string" ? row.status : "";
+  const precisaMp = row.status === "pendente"
+    || (
+      STATUS_PAGO.has(statusAtual)
+      && row.mp_taxa_centavos == null
+      && typeof row.mp_order_id === "string"
+      && row.mp_order_id.trim()
+    );
+  if (precisaMp) {
     const mpOrderId = typeof row.mp_order_id === "string" ? row.mp_order_id.trim() : "";
     if (mpOrderId && podeConsultarMp(pedidoId)) {
       const aplicado = await aplicarOrderMercadoPago(mpOrderId, "consulta");
@@ -191,6 +207,7 @@ async function buscarPedido(
     "mp_status",
     "mp_status_detail",
     "mp_checkout_url",
+    "mp_taxa_centavos",
     "reserva_expira_em",
     "pago_em",
     "created_at",

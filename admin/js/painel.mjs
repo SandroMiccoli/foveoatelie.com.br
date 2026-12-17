@@ -906,6 +906,41 @@ export function pedidoContaVenda(pedido) {
   return STATUS_VENDA.includes(pedido.status);
 }
 
+/**
+ * Taxa do Mercado Pago em centavos. Venda manual: 0. Site sem taxa salva: null
+ * (não inventa). Se só há líquido, deriva total − líquido quando faz sentido.
+ */
+export function taxaMpPedido(pedido) {
+  if (!pedido || !pedidoContaVenda(pedido)) return null;
+  if (pedidoManual(pedido)) return 0;
+  if (pedido.mp_taxa_centavos != null) return pedido.mp_taxa_centavos;
+  if (pedido.mp_liquido_centavos != null && pedido.total_centavos != null) {
+    const derivada = pedido.total_centavos - pedido.mp_liquido_centavos;
+    if (derivada >= 0) return derivada;
+  }
+  return null;
+}
+
+/** Líquido das velas: total − frete − taxas MP. Null se a taxa do site ainda não foi salva. */
+export function liquidoVelasPedido(pedido) {
+  if (!pedido || !pedidoContaVenda(pedido)) return null;
+  const taxa = taxaMpPedido(pedido);
+  if (taxa == null) return null;
+  const total = pedido.total_centavos || 0;
+  const frete = pedido.frete_centavos || 0;
+  return total - frete - taxa;
+}
+
+/** Líquido creditado pelo Mercado Pago (net_received). Manual: total. */
+export function liquidoMpPedido(pedido) {
+  if (!pedido || !pedidoContaVenda(pedido)) return null;
+  if (pedidoManual(pedido)) return pedido.total_centavos || 0;
+  if (pedido.mp_liquido_centavos != null) return pedido.mp_liquido_centavos;
+  const taxa = taxaMpPedido(pedido);
+  if (taxa == null) return null;
+  return (pedido.total_centavos || 0) - taxa;
+}
+
 function dataVenda(pedido) {
   if (pedido.pago_em && diaSp(pedido.pago_em)) return pedido.pago_em;
   return pedido.created_at;
@@ -1000,6 +1035,36 @@ export function rotuloEtiquetaEmbalar(pedido) {
   return "Etiqueta não gerada";
 }
 
+function somarFinanceiroPeriodo(pedidos, de, ate) {
+  const bloco = {
+    faturamentoCentavos: 0,
+    freteCentavos: 0,
+    taxasMpCentavos: 0,
+    liquidoVelasCentavos: 0,
+    liquidoMpCentavos: 0,
+    semTaxa: 0,
+  };
+  for (const pedido of pedidos || []) {
+    if (!pedidoContaVenda(pedido)) continue;
+    const dia = diaSp(dataVenda(pedido));
+    if (!dia || dia < de || dia > ate) continue;
+    const total = pedido.total_centavos || 0;
+    const frete = pedido.frete_centavos || 0;
+    bloco.faturamentoCentavos += total;
+    bloco.freteCentavos += frete;
+    const taxa = taxaMpPedido(pedido);
+    if (taxa == null) {
+      bloco.semTaxa += 1;
+      continue;
+    }
+    bloco.taxasMpCentavos += taxa;
+    bloco.liquidoVelasCentavos += total - frete - taxa;
+    const liquidoMp = liquidoMpPedido(pedido);
+    if (liquidoMp != null) bloco.liquidoMpCentavos += liquidoMp;
+  }
+  return bloco;
+}
+
 export function resumoInicio(pedidos, agora) {
   const agoraData = agora instanceof Date ? agora : new Date(agora);
   const hoje = diaSp(agoraData);
@@ -1016,6 +1081,8 @@ export function resumoInicio(pedidos, agora) {
     vendasMesCentavos: 0,
     aLiberarCentavos: 0,
     pagosSemLiquido: 0,
+    semana: null,
+    mes: null,
   };
   for (const pedido of pedidos || []) {
     if (!pedido || pedido.teste) continue;
@@ -1033,10 +1100,34 @@ export function resumoInicio(pedidos, agora) {
     if (!pedido.mp_liberacao_em) continue;
     const liberacao = new Date(pedido.mp_liberacao_em).getTime();
     if (Number.isNaN(liberacao) || liberacao <= agoraMs) continue;
-    if (pedido.mp_liquido_centavos == null) resumo.pagosSemLiquido += 1;
-    else resumo.aLiberarCentavos += pedido.mp_liquido_centavos;
+    if (pedido.mp_liquido_centavos == null && !pedidoManual(pedido)) resumo.pagosSemLiquido += 1;
+    else resumo.aLiberarCentavos += liquidoMpPedido(pedido) || 0;
   }
+  resumo.semana = somarFinanceiroPeriodo(pedidos, semana.de, semana.ate);
+  resumo.mes = somarFinanceiroPeriodo(pedidos, mes.de, mes.ate);
   return resumo;
+}
+
+/** Texto curto da quebra frete + taxas + líquido parcial. */
+export function notaFinanceiro(bloco) {
+  if (!bloco || !bloco.faturamentoCentavos) return "";
+  const partes = [];
+  if (bloco.semTaxa > 0) {
+    partes.push(
+      bloco.semTaxa === 1
+        ? "líquido parcial (1 pedido sem taxa)"
+        : "líquido parcial (" + bloco.semTaxa + " pedidos sem taxa)",
+    );
+  } else {
+    partes.push("líquido " + formatarPreco(bloco.liquidoVelasCentavos).replace(/\s/g, " "));
+  }
+  partes.push("frete " + formatarPreco(bloco.freteCentavos).replace(/\s/g, " "));
+  if (bloco.semTaxa === 0 || bloco.taxasMpCentavos > 0) {
+    partes.push("taxas MP " + formatarPreco(bloco.taxasMpCentavos).replace(/\s/g, " "));
+  } else {
+    partes.push("taxas MP sem registro");
+  }
+  return partes.join(" · ");
 }
 
 export function serieVendas(pedidos, de, ate, metrica) {

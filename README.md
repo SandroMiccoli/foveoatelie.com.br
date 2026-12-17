@@ -20,4 +20,6 @@ A migration `20261205120000_admin_venda_manual.sql` cria `pedidos.origem` e a RP
 
 A migration `20261207153000_admin_saida_estoque.sql` cria o tipo `saida` e a RPC `admin_registrar_saida`. Rodar no SQL editor **antes** de publicar o painel com “Registrar saída” e a página Movimentos. A saída baixa só o disponível (presente, amostra, perda ou uso do ateliê), não cria pedido e não entra no faturamento. O reservado não muda.
 
+A migration `20261217200000_mp_taxas_financeiro.sql` cria `salvar_financeiro_mp` (taxa e líquido do Mercado Pago, inclusive antecipação `financed_advance_fee`). Rodar no SQL editor **antes** do redeploy de `webhook-mercado-pago` e `consultar-pedido`. Pedidos pagos antigos sem taxa: `deno run --allow-env --allow-net supabase/scripts/backfill-taxas-mp.ts` (ver `supabase/functions/README.md`). O Início do painel mostra faturamento total e valor líquido (total menos frete e taxas).
+
 A página pública de rastreio está em `rastreio/` e o script do pedido pago em `vitrine/assets/js/pedido.js`. Os dois são para copiar no branch `main`. Não misture `admin` em `main`: este branch não tem a vitrine.

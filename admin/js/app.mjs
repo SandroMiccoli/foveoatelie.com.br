@@ -100,6 +100,9 @@ import {
   podeAvancarMes,
   renovar,
   resumoInicio,
+  liquidoVelasPedido,
+  liquidoMpPedido,
+  taxaMpPedido,
   resumoPedidos,
   rotuloDia,
   rotuloEntrega,
@@ -1014,10 +1017,11 @@ function painelDetalhe(pedido) {
       campoDetalhe("Pagamento", tracoOu(pedido.forma_pagamento)),
       pedidoManual(pedido)
         ? null
-        : campoDetalhe("Taxa Mercado Pago", tracoOu(formatarPreco(pedido.mp_taxa_centavos))),
+        : campoDetalhe("Taxa Mercado Pago", tracoOu(formatarPreco(taxaMpPedido(pedido)))),
       pedidoManual(pedido)
         ? null
-        : campoDetalhe("Líquido recebido", tracoOu(formatarPreco(pedido.mp_liquido_centavos))),
+        : campoDetalhe("Líquido recebido do MP", tracoOu(formatarPreco(liquidoMpPedido(pedido)))),
+      campoDetalhe("Valor líquido", tracoOu(formatarPreco(liquidoVelasPedido(pedido)))),
       pedidoManual(pedido)
         ? null
         : campoDetalhe("Liberação", tracoOu(liberacao ? liberacao.texto : "")),

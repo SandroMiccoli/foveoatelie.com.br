@@ -8,6 +8,7 @@ import {
   formatarData,
   formatarDataCurta,
   formatarPreco,
+  notaFinanceiro,
   resumoCupons,
   rotuloDescontoCupom,
   formatarQuantidadeMovimento,
@@ -419,6 +420,30 @@ function notaSemLiquido(n) {
   return n + " pedidos sem o líquido salvo";
 }
 
+function cartaoFinanceiro(rotulo, bloco, faturamentoFallback) {
+  const faturamento = bloco && bloco.faturamentoCentavos != null
+    ? bloco.faturamentoCentavos
+    : faturamentoFallback;
+  const temLiquido = Boolean(bloco) && (bloco.semTaxa === 0 || bloco.liquidoVelasCentavos > 0);
+  const liquidoParcial = Boolean(bloco) && bloco.semTaxa > 0;
+  const nota = notaFinanceiro(bloco);
+  return el("li", { class: "numero numero-financeiro" }, [
+    el("span", { class: "numero-rotulo", text: rotulo }),
+    el("span", { class: "numero-valor", text: formatarPreco(faturamento) }),
+    el("span", { class: "numero-subrotulo", text: "Faturamento total" }),
+    temLiquido
+      ? el("span", { class: "numero-liquido" }, [
+        el("span", {
+          class: "numero-liquido-rotulo",
+          text: liquidoParcial ? "Valor líquido (parcial)" : "Valor líquido",
+        }),
+        el("span", { class: "numero-liquido-valor", text: formatarPreco(bloco.liquidoVelasCentavos) }),
+      ])
+      : null,
+    nota ? el("span", { class: "numero-nota", text: nota }) : null,
+  ]);
+}
+
 function cartoes(resumo) {
   const nota = notaSemLiquido(resumo.pagosSemLiquido);
   return el("ul", { class: "numeros" }, [
@@ -441,14 +466,8 @@ function cartoes(resumo) {
         el("span", { class: "numero-nota", text: "Inclui retirada pronta." }),
       ]),
     ]),
-    el("li", { class: "numero" }, [
-      el("span", { class: "numero-rotulo", text: "Vendas da semana" }),
-      el("span", { class: "numero-valor", text: formatarPreco(resumo.vendasSemanaCentavos) }),
-    ]),
-    el("li", { class: "numero" }, [
-      el("span", { class: "numero-rotulo", text: "Vendas do mês" }),
-      el("span", { class: "numero-valor", text: formatarPreco(resumo.vendasMesCentavos) }),
-    ]),
+    cartaoFinanceiro("Semana", resumo.semana, resumo.vendasSemanaCentavos),
+    cartaoFinanceiro("Mês", resumo.mes, resumo.vendasMesCentavos),
     el("li", { class: "numero" }, [
       el("span", { class: "numero-rotulo", text: "Aguardando pagamento" }),
       el("span", { class: "numero-valor", text: String(resumo.aguardandoPagamento) }),

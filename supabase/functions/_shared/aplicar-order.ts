@@ -1,13 +1,21 @@
 // Aplica o que o Mercado Pago diz de uma order no pedido local.
 // O webhook e a consulta usam o mesmo caminho: GET /v1/orders com o token nosso,
 // depois a RPC que baixa estoque ou solta a reserva. O aviso ao ateliê só sai
-// na transição para pago.
+// na transição para pago. Taxa e líquido vêm do GET /v1/payments (fee_details,
+// charges_details e net_received_amount).
 
 import { despacharAvisosPendentes } from "./avisos.ts";
 import { enviarEmailCliente } from "./enviar-cliente.ts";
 import { emSegundoPlano } from "./segundo-plano.ts";
 import { credenciaisSupabase } from "./frete.ts";
-import { acaoDaOrder, reaisParaCentavos, retentativaDePagamento } from "./pedido.ts";
+import {
+  acaoDaOrder,
+  financeiroDoPagamento,
+  financeiroTemDados,
+  reaisParaCentavos,
+  retentativaDePagamento,
+  type FinanceiroMp,
+} from "./pedido.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,10 +51,13 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
   const detailSalvo = retentativa && detail.trim().toLowerCase() !== "waiting_retry"
     ? "waiting_retry"
     : detail;
+  const paymentId = idPagamento(order);
+  const financeiro = await carregarFinanceiro(token, order, paymentId, pedidoId, origem);
+
   const resultado = await rpc(cred, "aplicar_retorno_mp", {
     p_pedido_id: pedidoId,
     p_mp_order_id: typeof order.id === "string" ? order.id : orderId,
-    p_mp_payment_id: idPagamento(order),
+    p_mp_payment_id: paymentId,
     p_mp_status: statusMp.slice(0, 40),
     p_mp_status_detail: detailSalvo.slice(0, 80),
     p_total_centavos: reaisParaCentavos(order.total_amount),
@@ -69,6 +80,20 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
 
   const status = typeof resultado.status === "string" ? resultado.status : "";
   const ja = resultado.ja === true;
+  if (pedidoId && financeiroTemDados(financeiro) && erro !== "nao_encontrado") {
+    const salvo = await rpc(cred, "salvar_financeiro_mp", {
+      p_pedido_id: pedidoId,
+      p_mp_taxa_centavos: financeiro.taxaCentavos,
+      p_mp_liquido_centavos: financeiro.liquidoCentavos,
+      p_mp_liberacao_em: financeiro.liberacaoEm,
+      p_forma_pagamento: financeiro.formaPagamento,
+      p_mp_payment_id: paymentId,
+    }, origem);
+    if (!salvo || salvo.ok !== true) {
+      console.error(origem + ": financeiro mp", pedidoId, salvo && typeof salvo.erro === "string" ? salvo.erro : "falha");
+    }
+  }
+
   if (resultado.ok === true && status === "pago" && pedidoId) {
     if (!ja) {
       emSegundoPlano(avisarDono(cred, pedidoId, origem));
@@ -81,6 +106,102 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
 
   await rpc(cred, "expirar_reservas", {}, origem);
   return { situacao: "aplicado", pedidoId, status, ja, erro, retentativa };
+}
+
+async function carregarFinanceiro(
+  token: string,
+  order: Record<string, unknown>,
+  paymentId: string | null,
+  pedidoId: string | null,
+  origem: string,
+): Promise<FinanceiroMp> {
+  const doOrder = financeiroDoPagamento(pagamentoDaOrder(order));
+  if (financeiroTemDados(doOrder) && doOrder.liquidoCentavos != null) return doOrder;
+
+  const pagamento = await buscarPagamento(token, paymentId, pedidoId, origem);
+  if (!pagamento) return doOrder;
+  const doPagamento = financeiroDoPagamento(pagamento);
+  return financeiroTemDados(doPagamento) ? doPagamento : doOrder;
+}
+
+function pagamentoDaOrder(order: Record<string, unknown>): Record<string, unknown> | null {
+  const preferido = pagamentoPreferido(order);
+  return preferido && typeof preferido === "object" ? preferido as Record<string, unknown> : null;
+}
+
+async function buscarPagamento(
+  token: string,
+  paymentId: string | null,
+  pedidoId: string | null,
+  origem: string,
+): Promise<Record<string, unknown> | null> {
+  if (paymentId) {
+    const direto = await getJson(
+      token,
+      `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+      origem,
+      "payment",
+    );
+    if (direto && financeiroDoPagamento(direto).liquidoCentavos != null) return direto;
+    if (direto && financeiroTemDados(financeiroDoPagamento(direto))) return direto;
+  }
+
+  if (!pedidoId) return null;
+  const busca = await getJson(
+    token,
+    "https://api.mercadopago.com/v1/payments/search"
+      + `?external_reference=${encodeURIComponent(pedidoId)}`
+      + "&sort=date_created&criteria=desc",
+    origem,
+    "payment_search",
+  );
+  if (!busca) return null;
+  const results = Array.isArray(busca.results) ? busca.results : [];
+  for (const item of results) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const st = String(row.status ?? "").toLowerCase();
+    if (st !== "approved" && st !== "accredited") continue;
+    if (financeiroTemDados(financeiroDoPagamento(row))) return row;
+  }
+  for (const item of results) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (financeiroTemDados(financeiroDoPagamento(row))) return row;
+  }
+  return null;
+}
+
+async function getJson(
+  token: string,
+  url: string,
+  origem: string,
+  rotulo: string,
+): Promise<Record<string, unknown> | null> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch (err) {
+    console.error(origem + ": falha ao buscar", rotulo, err instanceof Error ? err.name : "erro");
+    return null;
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    console.error(origem + ": GET", rotulo, res.status);
+    return null;
+  }
+  try {
+    const data = await res.json();
+    return data && typeof data === "object" ? data as Record<string, unknown> : null;
+  } catch (_err) {
+    return null;
+  }
 }
 
 async function avisarDono(
@@ -174,20 +295,13 @@ async function buscarOrder(
 }
 
 function statusUltimoPagamento(order: Record<string, unknown>): string {
-  const tx = order.transactions;
-  if (!tx || typeof tx !== "object") return "";
-  const payments = (tx as { payments?: unknown }).payments;
-  if (!Array.isArray(payments)) return "";
-  for (let i = payments.length - 1; i >= 0; i--) {
-    const item = payments[i];
-    if (!item || typeof item !== "object") continue;
-    const st = (item as { status?: unknown }).status;
-    if (typeof st === "string" && st.trim()) return st.trim().toLowerCase();
-  }
-  return "";
+  const preferido = pagamentoPreferido(order);
+  if (!preferido) return "";
+  const st = (preferido as { status?: unknown }).status;
+  return typeof st === "string" && st.trim() ? st.trim().toLowerCase() : "";
 }
 
-function idPagamento(order: Record<string, unknown>): string | null {
+function pagamentoPreferido(order: Record<string, unknown>): Record<string, unknown> | null {
   const tx = order.transactions;
   if (!tx || typeof tx !== "object") return null;
   const payments = (tx as { payments?: unknown }).payments;
@@ -196,8 +310,13 @@ function idPagamento(order: Record<string, unknown>): string | null {
     if (!item || typeof item !== "object") return false;
     const st = String((item as { status?: unknown }).status ?? "");
     return st === "processed" || st === "accredited" || st === "approved";
-  }) ?? payments[0];
-  if (!preferido || typeof preferido !== "object") return null;
+  }) ?? payments[payments.length - 1];
+  return preferido && typeof preferido === "object" ? preferido as Record<string, unknown> : null;
+}
+
+function idPagamento(order: Record<string, unknown>): string | null {
+  const preferido = pagamentoPreferido(order);
+  if (!preferido) return null;
   const row = preferido as { id?: unknown; reference?: { id?: unknown } };
   const id = row.id ?? row.reference?.id;
   if (typeof id === "string" && id.trim()) return id.trim().slice(0, 80);

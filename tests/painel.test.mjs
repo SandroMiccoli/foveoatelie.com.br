@@ -76,6 +76,10 @@ import {
   periodoMes,
   podeAvancarMes,
   resumoInicio,
+  taxaMpPedido,
+  liquidoVelasPedido,
+  liquidoMpPedido,
+  notaFinanceiro,
   rotuloMovimento,
   textoParaQuem,
   validarSaida,
@@ -704,6 +708,20 @@ test("o menu lateral no computador recolhe e fixa o estado", async () => {
   assert.match(css, /\.wa-com-numero/);
 });
 
+test("detalhe do pedido e início falam em valor líquido e taxas MP", async () => {
+  const app = await readFile(new URL("../admin/js/app.mjs", import.meta.url), "utf8");
+  const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
+  assert.match(app, /Valor líquido/);
+  assert.match(app, /Líquido recebido do MP/);
+  assert.match(app, /taxaMpPedido/);
+  assert.match(app, /liquidoVelasPedido/);
+  assert.match(telas, /Faturamento total/);
+  assert.match(telas, /cartaoFinanceiro/);
+  assert.match(telas, /notaFinanceiro/);
+  assert.doesNotMatch(telas, /Vendas da semana/);
+  assert.doesNotMatch(telas, /Vendas do mês/);
+});
+
 test("início ignora teste e separa envio, pagamento, semana, mês e liberação", () => {
   const agora = new Date("2026-11-20T15:00:00.000Z");
   assert.deepEqual(mesAtualSp(agora), { ano: 2026, mes: 11 });
@@ -779,6 +797,94 @@ test("início ignora teste e separa envio, pagamento, semana, mês e liberação
   assert.equal(resumo.aLiberarCentavos, 8500);
   assert.equal(pedidoContaVenda(pedidos[5]), false);
   assert.equal(pedidoContaVenda(pedidos[6]), false);
+  assert.ok(resumo.semana);
+  assert.ok(resumo.mes);
+  assert.equal(resumo.semana.faturamentoCentavos, 8900 + 17800);
+  assert.equal(resumo.mes.faturamentoCentavos, 8900 + 17800 + 8900);
+});
+
+test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas", () => {
+  const agora = new Date("2026-12-17T15:00:00.000Z");
+  // Espelha #261217001: produtos 150, frete 43,32, total 193,32, taxas 9,62, líquido MP 183,70.
+  const pago = pedidoFixture({
+    id: "261217001",
+    status: "etiqueta_gerada",
+    subtotal_centavos: 18000,
+    desconto_centavos: 3000,
+    frete_centavos: 4332,
+    total_centavos: 19332,
+    mp_taxa_centavos: 962,
+    mp_liquido_centavos: 18370,
+    pago_em: "2026-12-17T12:00:00.000Z",
+    created_at: "2026-12-17T11:00:00.000Z",
+  });
+  assert.equal(taxaMpPedido(pago), 962);
+  assert.equal(liquidoMpPedido(pago), 18370);
+  assert.equal(liquidoVelasPedido(pago), 14038);
+
+  const semTaxa = pedidoFixture({
+    id: "antigo",
+    status: "pago",
+    frete_centavos: 2000,
+    total_centavos: 10000,
+    mp_taxa_centavos: null,
+    mp_liquido_centavos: null,
+    pago_em: "2026-12-16T12:00:00.000Z",
+    created_at: "2026-12-16T11:00:00.000Z",
+  });
+  assert.equal(taxaMpPedido(semTaxa), null);
+  assert.equal(liquidoVelasPedido(semTaxa), null);
+
+  const manual = pedidoFixture({
+    id: "manual",
+    origem: "manual",
+    status: "pago",
+    frete_centavos: 0,
+    total_centavos: 6000,
+    pago_em: "2026-12-15T12:00:00.000Z",
+    created_at: "2026-12-15T11:00:00.000Z",
+  });
+  assert.equal(taxaMpPedido(manual), 0);
+  assert.equal(liquidoVelasPedido(manual), 6000);
+  assert.equal(liquidoMpPedido(manual), 6000);
+
+  const pendente = pedidoFixture({
+    id: "pendente",
+    status: "pendente",
+    total_centavos: 9000,
+    frete_centavos: 1000,
+    created_at: "2026-12-17T10:00:00.000Z",
+  });
+  assert.equal(taxaMpPedido(pendente), null);
+  assert.equal(liquidoVelasPedido(pendente), null);
+
+  const cancelado = pedidoFixture({
+    id: "cancelado",
+    status: "cancelado",
+    total_centavos: 9000,
+    mp_taxa_centavos: 400,
+    pago_em: "2026-12-14T12:00:00.000Z",
+  });
+  assert.equal(pedidoContaVenda(cancelado), false);
+
+  const resumo = resumoInicio([pago, semTaxa, manual, pendente, cancelado], agora);
+  assert.equal(resumo.mes.faturamentoCentavos, 19332 + 10000 + 6000);
+  assert.equal(resumo.mes.freteCentavos, 4332 + 2000);
+  assert.equal(resumo.mes.taxasMpCentavos, 962);
+  assert.equal(resumo.mes.liquidoVelasCentavos, 14038 + 6000);
+  assert.equal(resumo.mes.liquidoMpCentavos, 18370 + 6000);
+  assert.equal(resumo.mes.semTaxa, 1);
+  assert.equal(resumo.semana.faturamentoCentavos, 19332 + 10000 + 6000);
+  assert.match(notaFinanceiro(resumo.mes), /parcial/);
+  assert.match(notaFinanceiro(resumo.mes), /frete/);
+  assert.match(notaFinanceiro({
+    faturamentoCentavos: 19332,
+    freteCentavos: 4332,
+    taxasMpCentavos: 962,
+    liquidoVelasCentavos: 14038,
+    liquidoMpCentavos: 18370,
+    semTaxa: 0,
+  }), /líquido/);
 });
 
 test("gráfico do mês soma reais, pedidos e velas, e o acumulado ignora teste", () => {

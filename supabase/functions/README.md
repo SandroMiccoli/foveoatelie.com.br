@@ -51,6 +51,26 @@ supabase secrets set GROKBOT_PEDIDO_WEBHOOK_KEY=<chave> --project-ref bbksditqlg
 
 O POST leva `{"evento":"pedido_pago","pedido_id":"<uuid>","codigo":"261119005"}`, com `Authorization: Bearer` e `X-Automation-Key`. O `codigo` é `YYMMDDNNN`: dia do pedido em São Paulo e a ordem dele naquele dia. Uma tentativa, 8 segundos. Falha só vai pro log, sem a chave.
 
+## Taxas e líquido do Mercado Pago
+
+A migration `20261217200000_mp_taxas_financeiro.sql` cria `salvar_financeiro_mp`. O webhook e a consulta, depois de `aplicar_retorno_mp`, buscam o pagamento (`GET /v1/payments` ou search por `external_reference`) e gravam:
+
+- `mp_taxa_centavos`: taxa total (fee_details + charges como `financed_advance_fee`, ou bruto − `net_received_amount`)
+- `mp_liquido_centavos`: `transaction_details.net_received_amount`
+- `mp_liberacao_em`: `money_release_date`
+- `forma_pagamento`: tipo legível (Pix, cartão, etc.)
+
+Ordem: **rodar a migration no SQL editor antes** de redeployar as funções. Pedidos pagos antigos sem taxa ficam com `mp_taxa_centavos` nulo (o painel mostra líquido parcial, sem inventar taxa). Para preencher:
+
+```bash
+export SUPABASE_URL=https://bbksditqlgdjftwowtje.supabase.co
+export SUPABASE_SERVICE_ROLE_KEY=...
+export MERCADO_PAGO_ACCESS_TOKEN=...
+deno run --allow-env --allow-net supabase/scripts/backfill-taxas-mp.ts
+```
+
+`consultar-pedido` também tenta preencher taxa em pedido já pago sem `mp_taxa_centavos` (com o mesmo intervalo de 5 s).
+
 ## Deploy
 
 Na raiz do repositório, com a CLI autenticada:
@@ -65,6 +85,8 @@ supabase functions deploy consultar-pedido --project-ref bbksditqlgdjftwowtje --
 # Painel: reembolso. JWT do usuário logado (verify_jwt = true).
 supabase functions deploy reembolsar-pedido --project-ref bbksditqlgdjftwowtje
 ```
+
+Depois da migration de taxas, redeploy obrigatório de `webhook-mercado-pago` e `consultar-pedido` (compartilham `_shared/aplicar-order.ts`).
 
 `--no-verify-jwt` está também em `supabase/config.toml` para as funções da sacola. A sacola manda a chave publishable, que não é um JWT. O Mercado Pago chama o webhook sem JWT. `reembolsar-pedido` exige JWT e confere `contato@foveoatelie.com.br`.
 

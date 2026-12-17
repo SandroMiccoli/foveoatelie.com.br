@@ -10,6 +10,9 @@ import {
   centavosParaReais,
   checkoutUrlConfiavel,
   dataPostagem,
+  financeiroDoPagamento,
+  financeiroTemDados,
+  formaPagamentoMp,
   proximaQuartaPostagem,
   quartaAlvoLote,
   pedidoNoLoteQuarta,
@@ -198,4 +201,71 @@ test("assinatura do webhook confere o manifesto e o id em minúsculas", async ()
   assert.equal(diag.variantes.length, 2);
   assert.equal(diag.calculados8.length, 2);
   assert.equal(JSON.stringify(diag).includes(secret), false);
+});
+
+test("financeiro do pagamento inclui fee_details e financed_advance_fee", () => {
+  // Pedido #261217001: R$ 193,32 pago, R$ 4,81 + R$ 4,81 de taxas, líquido R$ 183,70.
+  const pagamento = {
+    transaction_amount: 193.32,
+    payment_type_id: "credit_card",
+    payment_method_id: "visa",
+    money_release_date: "2026-12-24T23:00:00.000-03:00",
+    fee_details: [
+      { type: "mercadopago_fee", fee_payer: "collector", amount: 4.81 },
+    ],
+    charges_details: [
+      {
+        type: "fee",
+        name: "financed_advance_fee",
+        amounts: { original: 4.81, refunded: 0 },
+      },
+    ],
+    transaction_details: {
+      net_received_amount: 183.7,
+      total_paid_amount: 193.32,
+    },
+  };
+  const fin = financeiroDoPagamento(pagamento);
+  assert.equal(fin.taxaCentavos, 962);
+  assert.equal(fin.liquidoCentavos, 18370);
+  assert.equal(fin.formaPagamento, "Cartão de crédito");
+  assert.ok(fin.liberacaoEm);
+  assert.equal(financeiroTemDados(fin), true);
+
+  // Sem net_received: soma fee_details + antecipação.
+  const semLiquido = financeiroDoPagamento({
+    transaction_amount: 193.32,
+    fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 4.81 }],
+    charges_details: [
+      { name: "financed_advance_fee", type: "fee", amounts: { original: 4.81 } },
+    ],
+  });
+  assert.equal(semLiquido.taxaCentavos, 962);
+  assert.equal(semLiquido.liquidoCentavos, null);
+
+  // Taxa só em fee_details (sem antecipação).
+  const soFee = financeiroDoPagamento({
+    transaction_amount: 100,
+    fee_details: [{ type: "mercadopago_fee", fee_payer: "collector", amount: 3.5 }],
+    transaction_details: { net_received_amount: 96.5 },
+  });
+  assert.equal(soFee.taxaCentavos, 350);
+  assert.equal(soFee.liquidoCentavos, 9650);
+
+  // fee_payer = payer não reduz o vendedor na soma; líquido ainda manda.
+  const payerFee = financeiroDoPagamento({
+    transaction_amount: 100,
+    fee_details: [{ type: "financing_fee", fee_payer: "payer", amount: 10 }],
+    transaction_details: { net_received_amount: 97 },
+  });
+  assert.equal(payerFee.taxaCentavos, 300);
+  assert.equal(payerFee.liquidoCentavos, 9700);
+
+  assert.equal(financeiroDoPagamento(null).taxaCentavos, null);
+  assert.equal(financeiroTemDados(financeiroDoPagamento({})), false);
+  assert.equal(formaPagamentoMp({ payment_method_id: "pix", payment_type_id: "bank_transfer" }), "Pix");
+  assert.equal(
+    formaPagamentoMp({ payment_method: { id: "master", type: "credit_card" } }),
+    "Cartão de crédito",
+  );
 });
