@@ -1192,12 +1192,18 @@ window.FoveoCart = (function () {
       dom.cupomStatus.hidden = true;
       dom.cupomStatus.textContent = "";
       dom.cupomStatus.removeAttribute("data-ok");
+      if (dom.cupomCodigo) dom.cupomCodigo.setAttribute("aria-invalid", "false");
       return;
     }
     dom.cupomStatus.hidden = false;
     dom.cupomStatus.textContent = texto;
-    if (ok) dom.cupomStatus.setAttribute("data-ok", "true");
-    else dom.cupomStatus.removeAttribute("data-ok");
+    if (ok) {
+      dom.cupomStatus.setAttribute("data-ok", "true");
+      if (dom.cupomCodigo) dom.cupomCodigo.setAttribute("aria-invalid", "false");
+    } else {
+      dom.cupomStatus.removeAttribute("data-ok");
+      if (dom.cupomCodigo) dom.cupomCodigo.setAttribute("aria-invalid", "true");
+    }
   }
 
   function desenharCupomUi() {
