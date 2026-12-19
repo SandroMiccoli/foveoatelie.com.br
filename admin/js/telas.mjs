@@ -3,12 +3,15 @@ import {
   METRICA_REAIS,
   METRICA_VELAS,
   descreverPonto,
+  detalheFinanceiroPonto,
   formatarCpf,
   dataCampoDeIso,
   formatarData,
   formatarDataCurta,
   formatarPreco,
   notaFinanceiro,
+  notaMetodosPagamento,
+  taxaEfetivaDoBloco,
   resumoCupons,
   rotuloDescontoCupom,
   formatarQuantidadeMovimento,
@@ -166,7 +169,9 @@ function leituraDoPeriodo(serie, metrica, diaAtivo) {
     const total = serie.pontos.reduce((soma, ponto) => soma + ponto.valor, 0);
     return "No período · " + total + (total === 1 ? " vela" : " velas");
   }
-  return "No período · " + formatarPreco(serie.totalReais || 0);
+  const bruto = formatarPreco(serie.totalReais || 0);
+  if (serie.totalLiquidoVelas == null) return "No período · " + bruto;
+  return "No período · bruto " + bruto + " · líquido " + formatarPreco(serie.totalLiquidoVelas || 0);
 }
 
 function eixoBonito(maximo, metrica) {
@@ -195,6 +200,20 @@ function passoDosDias(total) {
   return 1;
 }
 
+function attrsFinanceiroDia(ponto, metrica) {
+  if (metrica !== METRICA_REAIS) return {};
+  const det = detalheFinanceiroPonto(ponto);
+  return {
+    "data-bruto": String(det.brutoCentavos),
+    "data-frete": String(det.freteCentavos),
+    "data-taxas": String(det.taxasMpCentavos),
+    "data-taxa-padrao": String(det.taxaPadraoCentavos),
+    "data-antecipacao": String(det.taxaAntecipacaoCentavos),
+    "data-liquido": String(det.liquidoVelasCentavos),
+    "data-sem-taxa": String(det.semTaxa),
+  };
+}
+
 function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
   const largura = Math.max(280, larguraInformada || 640);
   const altura = 232;
@@ -204,19 +223,27 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
   const base = 28;
   const mioloL = largura - esquerda - direita;
   const mioloA = altura - topo - base;
-  const maior = Math.max(0, ...pontos.map((ponto) => ponto.valor));
+  const duplo = metrica === METRICA_REAIS;
+  const maior = Math.max(
+    0,
+    ...pontos.map((ponto) => (
+      duplo ? Math.max(ponto.valor || 0, ponto.liquidoVelas || 0) : (ponto.valor || 0)
+    )),
+  );
   const eixo = eixoBonito(maior, metrica);
   const maximo = Math.max(eixo.teto, 1);
   const n = Math.max(pontos.length, 1);
   const slot = mioloL / n;
   const passo = passoDosDias(n);
   const svg = svgEl("svg", {
-    class: "grafico",
+    class: duplo ? "grafico grafico-duplo" : "grafico",
     viewBox: "0 0 " + largura + " " + altura,
     width: String(largura),
     height: String(altura),
     role: "group",
-    "aria-label": "Barras de vendas por dia",
+    "aria-label": duplo
+      ? "Barras de faturamento bruto e líquido por dia"
+      : "Barras de vendas por dia",
   });
 
   for (const marca of eixo.marcas) {
@@ -238,8 +265,6 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
 
   pontos.forEach((ponto, indice) => {
     const x = esquerda + slot * indice;
-    const alturaBarra = ponto.valor > 0 ? Math.max(2, (ponto.valor / maximo) * mioloA) : 0;
-    const y = topo + mioloA - alturaBarra;
     const ativo = ponto.dia === diaAtivo;
     const grupo = svgEl("g", {
       class: ativo ? "grafico-dia ativo" : "grafico-dia",
@@ -248,6 +273,7 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
       "data-dia": ponto.dia,
       "aria-label": descreverPonto(ponto, metrica),
       "aria-pressed": ativo ? "true" : "false",
+      ...attrsFinanceiroDia(ponto, metrica),
     });
     grupo.append(svgEl("rect", {
       x: String(x),
@@ -256,15 +282,44 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
       height: String(mioloA),
       class: "grafico-alvo",
     }));
-    if (alturaBarra > 0) {
-      const folga = Math.min(4, slot * 0.28);
-      grupo.append(svgEl("rect", {
-        x: String(x + folga / 2),
-        y: String(y),
-        width: String(Math.max(slot - folga, 1)),
-        height: String(alturaBarra),
-        class: "grafico-barra",
-      }));
+    if (duplo) {
+      const folgaExterna = Math.min(3, slot * 0.12);
+      const folgaMeio = Math.min(2, slot * 0.08);
+      const larguraPar = Math.max((slot - folgaExterna * 2 - folgaMeio) / 2, 1);
+      const bruto = ponto.valor || 0;
+      const liquido = ponto.liquidoVelas || 0;
+      if (bruto > 0) {
+        const alturaBruto = Math.max(2, (bruto / maximo) * mioloA);
+        grupo.append(svgEl("rect", {
+          x: String(x + folgaExterna),
+          y: String(topo + mioloA - alturaBruto),
+          width: String(larguraPar),
+          height: String(alturaBruto),
+          class: "grafico-barra grafico-barra-bruto",
+        }));
+      }
+      if (liquido > 0) {
+        const alturaLiquido = Math.max(2, (liquido / maximo) * mioloA);
+        grupo.append(svgEl("rect", {
+          x: String(x + folgaExterna + larguraPar + folgaMeio),
+          y: String(topo + mioloA - alturaLiquido),
+          width: String(larguraPar),
+          height: String(alturaLiquido),
+          class: "grafico-barra grafico-barra-liquido",
+        }));
+      }
+    } else {
+      const alturaBarra = ponto.valor > 0 ? Math.max(2, (ponto.valor / maximo) * mioloA) : 0;
+      if (alturaBarra > 0) {
+        const folga = Math.min(4, slot * 0.28);
+        grupo.append(svgEl("rect", {
+          x: String(x + folga / 2),
+          y: String(topo + mioloA - alturaBarra),
+          width: String(Math.max(slot - folga, 1)),
+          height: String(alturaBarra),
+          class: "grafico-barra",
+        }));
+      }
     }
     svg.append(grupo);
     const mostrar = indice % passo === 0 || indice === n - 1;
@@ -278,6 +333,56 @@ function graficoBarras(pontos, metrica, diaAtivo, larguraInformada) {
     }
   });
   return svg;
+}
+
+function legendaGraficoReais() {
+  return el("ul", {
+    class: "grafico-legenda",
+    "aria-label": "Legenda do gráfico de faturamento",
+  }, [
+    el("li", { class: "grafico-legenda-item" }, [
+      el("span", { class: "grafico-legenda-swatch bruto", "aria-hidden": "true" }),
+      el("span", { text: "Bruto" }),
+    ]),
+    el("li", { class: "grafico-legenda-item" }, [
+      el("span", { class: "grafico-legenda-swatch liquido", "aria-hidden": "true" }),
+      el("span", { text: "Líquido das velas" }),
+    ]),
+  ]);
+}
+
+function dicaGrafico() {
+  return el("div", {
+    class: "grafico-dica",
+    hidden: "hidden",
+    role: "tooltip",
+    "aria-hidden": "true",
+  }, [
+    el("p", { class: "grafico-dica-titulo", "data-dica": "titulo", text: "" }),
+    el("dl", { class: "grafico-dica-lista" }, [
+      el("div", {}, [
+        el("dt", { text: "Faturamento bruto" }),
+        el("dd", { "data-dica": "bruto", text: "" }),
+      ]),
+      el("div", {}, [
+        el("dt", { text: "Frete" }),
+        el("dd", { "data-dica": "frete", text: "" }),
+      ]),
+      el("div", {}, [
+        el("dt", { text: "Taxas do Mercado Pago" }),
+        el("dd", { "data-dica": "taxas", text: "" }),
+      ]),
+      el("div", { "data-dica-linha": "antecipacao", hidden: "hidden" }, [
+        el("dt", { text: "Antecipação" }),
+        el("dd", { "data-dica": "antecipacao", text: "" }),
+      ]),
+      el("div", {}, [
+        el("dt", { text: "Valor líquido das velas" }),
+        el("dd", { "data-dica": "liquido", text: "" }),
+      ]),
+    ]),
+    el("p", { class: "grafico-dica-nota", "data-dica": "nota", hidden: "hidden", text: "" }),
+  ]);
 }
 
 function tituloAcumulado(metrica) {
@@ -383,13 +488,15 @@ function graficoLinha(pontos, metrica, diaAtivo, larguraInformada) {
 function captionTabela(metrica) {
   if (metrica === METRICA_PEDIDOS) return "Vendas do período, por dia, e o acumulado de pedidos.";
   if (metrica === METRICA_VELAS) return "Vendas do período, por dia, e o acumulado de velas.";
-  return "Vendas do período, por dia, e o acumulado em reais.";
+  return "Faturamento bruto e líquido do período, por dia, e o acumulado em reais.";
 }
 
 function tabelaOculta(pontos, metrica) {
+  const reais = metrica === METRICA_REAIS;
   const corpo = pontos.map((ponto) => el("tr", {}, [
     el("td", { text: rotuloDia(ponto.dia) }),
-    el("td", { text: metrica === METRICA_REAIS ? formatarPreco(ponto.valor) : String(ponto.valor) }),
+    el("td", { text: reais ? formatarPreco(ponto.valor) : String(ponto.valor) }),
+    reais ? el("td", { text: formatarPreco(ponto.liquidoVelas || 0) }) : null,
     el("td", { text: formatarAcumulado(ponto.acumulado, metrica) }),
   ]));
   return el("table", { class: "sr-only" }, [
@@ -397,7 +504,11 @@ function tabelaOculta(pontos, metrica) {
     el("thead", {}, [
       el("tr", {}, [
         el("th", { scope: "col", text: "Dia" }),
-        el("th", { scope: "col", text: metrica === METRICA_PEDIDOS ? "Pedidos" : metrica === METRICA_VELAS ? "Velas" : "Valor" }),
+        el("th", {
+          scope: "col",
+          text: metrica === METRICA_PEDIDOS ? "Pedidos" : metrica === METRICA_VELAS ? "Velas" : "Bruto",
+        }),
+        reais ? el("th", { scope: "col", text: "Líquido" }) : null,
         el("th", { scope: "col", text: "Acumulado" }),
       ]),
     ]),
@@ -427,6 +538,15 @@ function cartaoFinanceiro(rotulo, bloco, faturamentoFallback) {
   const temLiquido = Boolean(bloco) && (bloco.semTaxa === 0 || bloco.liquidoVelasCentavos > 0);
   const liquidoParcial = Boolean(bloco) && bloco.semTaxa > 0;
   const nota = notaFinanceiro(bloco);
+  const efetiva = taxaEfetivaDoBloco(bloco);
+  const metodos = notaMetodosPagamento(bloco);
+  const temTaxas = Boolean(bloco) && (bloco.taxasMpCentavos > 0 || bloco.faturamentoComTaxaCentavos > 0);
+  const antecipacao = bloco && bloco.taxaAntecipacaoCentavos > 0
+    ? formatarPreco(bloco.taxaAntecipacaoCentavos).replace(/\s/g, " ")
+    : "";
+  const padrao = bloco && temTaxas
+    ? formatarPreco(bloco.taxaPadraoCentavos || 0).replace(/\s/g, " ")
+    : "";
   return el("li", { class: "numero numero-financeiro" }, [
     el("span", { class: "numero-rotulo", text: rotulo }),
     el("span", { class: "numero-valor", text: formatarPreco(faturamento) }),
@@ -439,6 +559,30 @@ function cartaoFinanceiro(rotulo, bloco, faturamentoFallback) {
         }),
         el("span", { class: "numero-liquido-valor", text: formatarPreco(bloco.liquidoVelasCentavos) }),
       ])
+      : null,
+    efetiva.texto
+      ? el("span", { class: "numero-meta" }, [
+        el("span", {
+          class: "numero-meta-rotulo",
+          text: efetiva.parcial ? "Taxa MP efetiva*" : "Taxa MP efetiva",
+        }),
+        el("span", { class: "numero-meta-valor", text: efetiva.texto }),
+      ])
+      : null,
+    temTaxas
+      ? el("span", {
+        class: "numero-meta numero-meta-taxas",
+        text: antecipacao
+          ? "Padrão " + padrao + " · antecipação " + antecipacao
+          : "Taxa padrão " + padrao,
+      })
+      : null,
+    metodos ? el("span", { class: "numero-meta numero-meta-metodos", text: metodos }) : null,
+    efetiva.parcial
+      ? el("span", {
+        class: "numero-meta numero-meta-sutil",
+        text: "* Sobre pedidos com taxa registrada",
+      })
       : null,
     nota ? el("span", { class: "numero-nota", text: nota }) : null,
   ]);
@@ -569,7 +713,9 @@ export function mioloInicio(estado) {
       aviso,
       pontos.length
         ? el("div", { class: "grafico-caixa" }, [
+          estado.metrica === METRICA_REAIS ? legendaGraficoReais() : null,
           graficoBarras(pontos, estado.metrica, estado.diaAtivo, estado.largura),
+          estado.metrica === METRICA_REAIS ? dicaGrafico() : null,
           tabelaOculta(pontos, estado.metrica),
         ])
         : el("p", { class: "vazio", text: "Nenhuma venda neste período." }),

@@ -102,6 +102,7 @@ import {
   resumoInicio,
   liquidoVelasPedido,
   liquidoMpPedido,
+  taxaAntecipacaoPedido,
   taxaMpPedido,
   resumoPedidos,
   rotuloDia,
@@ -1020,6 +1021,14 @@ function painelDetalhe(pedido) {
         : campoDetalhe("Taxa Mercado Pago", tracoOu(formatarPreco(taxaMpPedido(pedido)))),
       pedidoManual(pedido)
         ? null
+        : (() => {
+          const ant = taxaAntecipacaoPedido(pedido);
+          return ant != null && ant > 0
+            ? campoDetalhe("Taxa de antecipação", tracoOu(formatarPreco(ant)))
+            : null;
+        })(),
+      pedidoManual(pedido)
+        ? null
         : campoDetalhe("Líquido recebido do MP", tracoOu(formatarPreco(liquidoMpPedido(pedido)))),
       campoDetalhe("Valor líquido", tracoOu(formatarPreco(liquidoVelasPedido(pedido)))),
       pedidoManual(pedido)
@@ -1743,6 +1752,116 @@ function pintarRegiaoInicio() {
   const estado = estadoInicio();
   estado.largura = larguraDoGrafico(regiao);
   regiao.replaceChildren(mioloInicio(estado));
+  if (graficoDia && graficoMetrica === METRICA_REAIS) {
+    const diaEl = regiao.querySelector('.grafico-dia[data-dia="' + graficoDia + '"]');
+    if (diaEl) mostrarDicaGrafico(diaEl);
+  }
+}
+
+function fecharDicaGrafico() {
+  const dica = document.querySelector(".grafico-dica");
+  if (!dica) return;
+  dica.hidden = true;
+  dica.setAttribute("aria-hidden", "true");
+  dica.classList.remove("aberta");
+  delete dica.dataset.dia;
+}
+
+function preencherDicaGrafico(dica, diaEl) {
+  const dia = diaEl.getAttribute("data-dia") || "";
+  const bruto = Number(diaEl.getAttribute("data-bruto") || 0);
+  const frete = Number(diaEl.getAttribute("data-frete") || 0);
+  const taxas = Number(diaEl.getAttribute("data-taxas") || 0);
+  const padrao = Number(diaEl.getAttribute("data-taxa-padrao") || 0);
+  const antecipacao = Number(diaEl.getAttribute("data-antecipacao") || 0);
+  const liquido = Number(diaEl.getAttribute("data-liquido") || 0);
+  const semTaxa = Number(diaEl.getAttribute("data-sem-taxa") || 0);
+
+  const setTexto = (chave, texto) => {
+    const no = dica.querySelector('[data-dica="' + chave + '"]');
+    if (no) no.textContent = texto;
+  };
+  setTexto("titulo", rotuloDia(dia));
+  setTexto("bruto", formatarPreco(bruto));
+  setTexto("frete", formatarPreco(frete));
+  const taxasTxt = antecipacao > 0
+    ? formatarPreco(taxas) + " (padrão " + formatarPreco(padrao) + ")"
+    : formatarPreco(taxas);
+  setTexto("taxas", taxasTxt);
+  setTexto("antecipacao", formatarPreco(antecipacao));
+  setTexto("liquido", formatarPreco(liquido));
+
+  const linhaAnt = dica.querySelector('[data-dica-linha="antecipacao"]');
+  if (linhaAnt) {
+    if (antecipacao > 0) linhaAnt.removeAttribute("hidden");
+    else linhaAnt.setAttribute("hidden", "hidden");
+  }
+  const nota = dica.querySelector('[data-dica="nota"]');
+  if (nota) {
+    if (semTaxa > 0) {
+      nota.textContent = semTaxa === 1
+        ? "Líquido parcial: 1 pedido sem taxa registrada."
+        : "Líquido parcial: " + semTaxa + " pedidos sem taxa registrada.";
+      nota.removeAttribute("hidden");
+    } else {
+      nota.textContent = "";
+      nota.setAttribute("hidden", "hidden");
+    }
+  }
+  dica.dataset.dia = dia;
+}
+
+function posicionarDicaGrafico(dica, diaEl) {
+  const caixa = dica.closest(".grafico-caixa") || dica.parentElement;
+  if (!caixa) return;
+  const caixaRet = caixa.getBoundingClientRect();
+  const alvo = diaEl.querySelector(".grafico-alvo") || diaEl;
+  const alvoRet = alvo.getBoundingClientRect();
+  dica.hidden = false;
+  dica.style.left = "0px";
+  dica.style.top = "0px";
+  const dicaRet = dica.getBoundingClientRect();
+  const margem = 8;
+  let left = alvoRet.left - caixaRet.left + alvoRet.width / 2 - dicaRet.width / 2;
+  let top = alvoRet.top - caixaRet.top - dicaRet.height - margem;
+  if (top < margem) top = alvoRet.bottom - caixaRet.top + margem;
+  const maxLeft = Math.max(margem, caixaRet.width - dicaRet.width - margem);
+  left = Math.min(Math.max(margem, left), maxLeft);
+  const maxTop = Math.max(margem, caixaRet.height - dicaRet.height - margem);
+  top = Math.min(Math.max(0, top), maxTop);
+  // Evita cortar na viewport do celular.
+  const viewportW = window.innerWidth || document.documentElement.clientWidth;
+  const viewportH = window.innerHeight || document.documentElement.clientHeight;
+  let absLeft = caixaRet.left + left;
+  let absTop = caixaRet.top + top;
+  if (absLeft + dicaRet.width > viewportW - margem) {
+    left -= (absLeft + dicaRet.width) - (viewportW - margem);
+    absLeft = caixaRet.left + left;
+  }
+  if (absLeft < margem) {
+    left += margem - absLeft;
+    absLeft = caixaRet.left + left;
+  }
+  if (absTop + dicaRet.height > viewportH - margem) {
+    top = Math.max(0, alvoRet.top - caixaRet.top - dicaRet.height - margem);
+    absTop = caixaRet.top + top;
+  }
+  if (absTop < margem) {
+    top = alvoRet.bottom - caixaRet.top + margem;
+  }
+  dica.style.left = Math.round(left) + "px";
+  dica.style.top = Math.round(top) + "px";
+}
+
+function mostrarDicaGrafico(diaEl) {
+  if (!diaEl || !diaEl.hasAttribute("data-bruto")) return;
+  const caixa = diaEl.closest(".grafico-caixa");
+  const dica = caixa && caixa.querySelector(".grafico-dica");
+  if (!dica) return;
+  preencherDicaGrafico(dica, diaEl);
+  dica.classList.add("aberta");
+  dica.setAttribute("aria-hidden", "false");
+  posicionarDicaGrafico(dica, diaEl);
 }
 
 function estadoEmbalar() {
@@ -3496,6 +3615,50 @@ async function aplicarCpf(form) {
   pintarRegiao();
   focarCpf("[data-editar-cpf]");
 }
+
+app.addEventListener("pointerover", (event) => {
+  const diaEl = event.target.closest(".grafico-dia[data-dia]");
+  if (!diaEl || !app.contains(diaEl) || !diaEl.hasAttribute("data-bruto")) return;
+  if (event.pointerType && event.pointerType !== "mouse") return;
+  mostrarDicaGrafico(diaEl);
+});
+
+app.addEventListener("pointerout", (event) => {
+  const diaEl = event.target.closest(".grafico-dia[data-dia]");
+  if (!diaEl || !diaEl.hasAttribute("data-bruto")) return;
+  if (event.pointerType && event.pointerType !== "mouse") return;
+  const related = event.relatedTarget;
+  if (related && diaEl.contains(related)) return;
+  if (graficoDia && diaEl.getAttribute("data-dia") === graficoDia) {
+    mostrarDicaGrafico(diaEl);
+    return;
+  }
+  const dica = document.querySelector(".grafico-dica");
+  if (dica && dica.dataset.dia === diaEl.getAttribute("data-dia")) fecharDicaGrafico();
+});
+
+app.addEventListener("focusin", (event) => {
+  const diaEl = event.target.closest(".grafico-dia[data-dia]");
+  if (!diaEl || !app.contains(diaEl) || !diaEl.hasAttribute("data-bruto")) return;
+  mostrarDicaGrafico(diaEl);
+});
+
+app.addEventListener("focusout", (event) => {
+  const diaEl = event.target.closest(".grafico-dia[data-dia]");
+  if (!diaEl || !diaEl.hasAttribute("data-bruto")) return;
+  const related = event.relatedTarget;
+  if (related && related.closest && related.closest(".grafico-dia[data-dia]")) return;
+  if (graficoDia && diaEl.getAttribute("data-dia") === graficoDia) return;
+  const dica = document.querySelector(".grafico-dica");
+  if (dica && dica.dataset.dia === diaEl.getAttribute("data-dia")) fecharDicaGrafico();
+});
+
+app.addEventListener("pointerdown", (event) => {
+  const dica = document.querySelector(".grafico-dica.aberta");
+  if (!dica || dica.hidden) return;
+  if (event.target.closest(".grafico-dia[data-dia]")) return;
+  fecharDicaGrafico();
+});
 
 app.addEventListener("click", (event) => {
   const sairBotao = event.target.closest("[data-sair]");

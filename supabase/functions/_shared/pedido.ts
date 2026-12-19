@@ -40,6 +40,7 @@ export function reaisParaCentavos(valor: unknown): number | null {
 export type FinanceiroMp = {
   taxaCentavos: number | null;
   liquidoCentavos: number | null;
+  antecipacaoCentavos: number | null;
   liberacaoEm: string | null;
   formaPagamento: string | null;
 };
@@ -97,6 +98,16 @@ function somarFeeDetails(fees: unknown): number {
   return soma;
 }
 
+function centavosDeCharge(charge: {
+  amount?: unknown;
+  amounts?: { original?: unknown };
+}): number | null {
+  const original = charge.amounts && typeof charge.amounts === "object"
+    ? charge.amounts.original
+    : charge.amount;
+  return reaisParaCentavos(original);
+}
+
 function somarChargesFee(charges: unknown): number {
   if (!Array.isArray(charges)) return 0;
   let soma = 0;
@@ -115,10 +126,27 @@ function somarChargesFee(charges: unknown): number {
     const eFee = type === "fee" || name.includes("fee") || name.includes("financing")
       || name === "financed_advance_fee";
     if (!eFee) continue;
-    const original = row.amounts && typeof row.amounts === "object"
-      ? row.amounts.original
-      : row.amount;
-    const centavos = reaisParaCentavos(original);
+    const centavos = centavosDeCharge(row);
+    if (centavos == null) continue;
+    soma += centavos;
+  }
+  return soma;
+}
+
+/** Soma só financed_advance_fee (antecipação), em centavos. */
+function somarAntecipacao(charges: unknown): number {
+  if (!Array.isArray(charges)) return 0;
+  let soma = 0;
+  for (const charge of charges) {
+    if (!charge || typeof charge !== "object") continue;
+    const row = charge as {
+      name?: unknown;
+      amount?: unknown;
+      amounts?: { original?: unknown };
+    };
+    const name = String(row.name ?? "").trim().toLowerCase();
+    if (name !== "financed_advance_fee") continue;
+    const centavos = centavosDeCharge(row);
     if (centavos == null) continue;
     soma += centavos;
   }
@@ -142,7 +170,13 @@ function isoLiberacao(valor: unknown): string | null {
  */
 export function financeiroDoPagamento(pagamento: Record<string, unknown> | null | undefined): FinanceiroMp {
   if (!pagamento || typeof pagamento !== "object") {
-    return { taxaCentavos: null, liquidoCentavos: null, liberacaoEm: null, formaPagamento: null };
+    return {
+      taxaCentavos: null,
+      liquidoCentavos: null,
+      antecipacaoCentavos: null,
+      liberacaoEm: null,
+      formaPagamento: null,
+    };
   }
   const tx = pagamento.transaction_details && typeof pagamento.transaction_details === "object"
     ? pagamento.transaction_details as Record<string, unknown>
@@ -151,6 +185,7 @@ export function financeiroDoPagamento(pagamento: Record<string, unknown> | null 
   const brutoCentavos = reaisParaCentavos(pagamento.transaction_amount);
   const fees = somarFeeDetails(pagamento.fee_details);
   const charges = somarChargesFee(pagamento.charges_details);
+  const antecipacaoBruta = somarAntecipacao(pagamento.charges_details);
   const taxaSomada = fees + charges;
 
   let taxaCentavos: number | null = null;
@@ -165,9 +200,17 @@ export function financeiroDoPagamento(pagamento: Record<string, unknown> | null 
   // Se só há líquido, sem bruto: ainda gravamos o líquido; taxa fica da soma se houver.
   if (taxaCentavos == null && taxaSomada > 0) taxaCentavos = taxaSomada;
 
+  let antecipacaoCentavos: number | null = null;
+  if (taxaCentavos != null) {
+    antecipacaoCentavos = Math.min(antecipacaoBruta, taxaCentavos);
+  } else if (antecipacaoBruta > 0) {
+    antecipacaoCentavos = antecipacaoBruta;
+  }
+
   return {
     taxaCentavos,
     liquidoCentavos,
+    antecipacaoCentavos,
     liberacaoEm: isoLiberacao(pagamento.money_release_date),
     formaPagamento: formaPagamentoMp(pagamento),
   };
