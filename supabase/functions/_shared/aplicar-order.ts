@@ -88,6 +88,7 @@ export async function aplicarOrderMercadoPago(orderId: string, origem = "webhook
       p_mp_liberacao_em: financeiro.liberacaoEm,
       p_forma_pagamento: financeiro.formaPagamento,
       p_mp_payment_id: paymentId,
+      p_mp_taxa_antecipacao_centavos: financeiro.antecipacaoCentavos,
     }, origem);
     if (!salvo || salvo.ok !== true) {
       console.error(origem + ": financeiro mp", pedidoId, salvo && typeof salvo.erro === "string" ? salvo.erro : "falha");

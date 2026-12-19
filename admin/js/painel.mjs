@@ -127,21 +127,43 @@ const CAMPOS_PEDIDO_BASE = [
   "origem",
 ];
 
+const CAMPOS_PEDIDO_ANTECIPACAO = [
+  "mp_taxa_antecipacao_centavos",
+];
+
 const CAMPOS_PEDIDO_CUPOM = [
   "cupom_codigo",
   "cupom_desconto_centavos",
   "cupom_revisao",
 ];
 
-export const SELECT_PEDIDOS = CAMPOS_PEDIDO_BASE.concat(CAMPOS_PEDIDO_CUPOM).join(",");
-export const SELECT_PEDIDOS_SEM_CUPOM = CAMPOS_PEDIDO_BASE.join(",");
+export const SELECT_PEDIDOS = CAMPOS_PEDIDO_BASE
+  .concat(CAMPOS_PEDIDO_ANTECIPACAO)
+  .concat(CAMPOS_PEDIDO_CUPOM)
+  .join(",");
+export const SELECT_PEDIDOS_SEM_ANTECIPACAO = CAMPOS_PEDIDO_BASE
+  .concat(CAMPOS_PEDIDO_CUPOM)
+  .join(",");
+export const SELECT_PEDIDOS_SEM_CUPOM = CAMPOS_PEDIDO_BASE
+  .concat(CAMPOS_PEDIDO_ANTECIPACAO)
+  .join(",");
+export const SELECT_PEDIDOS_BASE = CAMPOS_PEDIDO_BASE.join(",");
+
+function corpoErroSelect(corpo) {
+  return typeof corpo === "string"
+    ? corpo
+    : (corpo && typeof corpo === "object" ? JSON.stringify(corpo) : "");
+}
 
 export function selectPedidosPareceSemCupom(status, corpo) {
   if (status !== 400 && status !== 404) return false;
-  const texto = typeof corpo === "string"
-    ? corpo
-    : (corpo && typeof corpo === "object" ? JSON.stringify(corpo) : "");
-  return /cupom_codigo|cupom_desconto_centavos|cupom_revisao|PGRST204|does not exist/i.test(texto);
+  return /cupom_codigo|cupom_desconto_centavos|cupom_revisao/i
+    .test(corpoErroSelect(corpo));
+}
+
+export function selectPedidosPareceSemAntecipacao(status, corpo) {
+  if (status !== 400 && status !== 404) return false;
+  return /mp_taxa_antecipacao_centavos/i.test(corpoErroSelect(corpo));
 }
 
 export function emailEhAdmin(email) {
@@ -381,6 +403,7 @@ export function normalizarPedido(row) {
     teste: row.teste === true,
     forma_pagamento: textoOuVazio(row.forma_pagamento),
     mp_taxa_centavos: centavosOuNulo(row.mp_taxa_centavos),
+    mp_taxa_antecipacao_centavos: centavosOuNulo(row.mp_taxa_antecipacao_centavos),
     mp_liquido_centavos: centavosOuNulo(row.mp_liquido_centavos),
     mp_liberacao_em: typeof row.mp_liberacao_em === "string" ? row.mp_liberacao_em : "",
     notas_internas: typeof row.notas_internas === "string" ? row.notas_internas : "",
@@ -921,6 +944,59 @@ export function taxaMpPedido(pedido) {
   return null;
 }
 
+/**
+ * Antecipação (financed_advance_fee) em centavos. Manual: 0.
+ * Sem valor salvo e com taxa conhecida: 0 (não inventa antecipação).
+ * Sem taxa: null.
+ */
+export function taxaAntecipacaoPedido(pedido) {
+  if (!pedido || !pedidoContaVenda(pedido)) return null;
+  if (pedidoManual(pedido)) return 0;
+  const taxa = taxaMpPedido(pedido);
+  if (taxa == null) return null;
+  if (pedido.mp_taxa_antecipacao_centavos != null) {
+    return Math.min(Math.max(0, pedido.mp_taxa_antecipacao_centavos), taxa);
+  }
+  return 0;
+}
+
+/** Taxa padrão = taxa total − antecipação. Null se a taxa total não existe. */
+export function taxaPadraoPedido(pedido) {
+  const taxa = taxaMpPedido(pedido);
+  if (taxa == null) return null;
+  const antecipacao = taxaAntecipacaoPedido(pedido) || 0;
+  return Math.max(0, taxa - antecipacao);
+}
+
+/** Pix, cartão ou outro, a partir de forma_pagamento. */
+export function grupoFormaPagamento(forma) {
+  const texto = String(forma || "").trim().toLowerCase();
+  if (!texto) return "outro";
+  if (texto.includes("pix")) return "pix";
+  if (
+    /cart[aã]o/.test(texto)
+    || /cr[eé]dito/.test(texto)
+    || /d[eé]bito/.test(texto)
+    || texto.includes("visa")
+    || texto.includes("master")
+    || texto.includes("elo")
+    || texto.includes("amex")
+  ) {
+    return "cartao";
+  }
+  return "outro";
+}
+
+/** Taxa efetiva em percentual formatado (ex.: 4,98%). Vazio se a base for zero. */
+export function formatarTaxaEfetiva(taxasCentavos, baseCentavos) {
+  if (baseCentavos == null || baseCentavos <= 0 || taxasCentavos == null) return "";
+  const pct = (taxasCentavos / baseCentavos) * 100;
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(pct) + "%";
+}
+
 /** Líquido das velas: total − frete − taxas MP. Null se a taxa do site ainda não foi salva. */
 export function liquidoVelasPedido(pedido) {
   if (!pedido || !pedidoContaVenda(pedido)) return null;
@@ -1035,14 +1111,43 @@ export function rotuloEtiquetaEmbalar(pedido) {
   return "Etiqueta não gerada";
 }
 
+function blocoMetodoVazio() {
+  return {
+    pedidos: 0,
+    faturamentoCentavos: 0,
+    faturamentoComTaxaCentavos: 0,
+    taxasMpCentavos: 0,
+    taxaAntecipacaoCentavos: 0,
+    semTaxa: 0,
+  };
+}
+
+function somarNoMetodo(metodo, total, taxa, antecipacao) {
+  metodo.pedidos += 1;
+  metodo.faturamentoCentavos += total;
+  if (taxa == null) {
+    metodo.semTaxa += 1;
+    return;
+  }
+  metodo.faturamentoComTaxaCentavos += total;
+  metodo.taxasMpCentavos += taxa;
+  metodo.taxaAntecipacaoCentavos += antecipacao || 0;
+}
+
 function somarFinanceiroPeriodo(pedidos, de, ate) {
   const bloco = {
     faturamentoCentavos: 0,
     freteCentavos: 0,
     taxasMpCentavos: 0,
+    taxaPadraoCentavos: 0,
+    taxaAntecipacaoCentavos: 0,
+    faturamentoComTaxaCentavos: 0,
     liquidoVelasCentavos: 0,
     liquidoMpCentavos: 0,
     semTaxa: 0,
+    pix: blocoMetodoVazio(),
+    cartao: blocoMetodoVazio(),
+    outro: blocoMetodoVazio(),
   };
   for (const pedido of pedidos || []) {
     if (!pedidoContaVenda(pedido)) continue;
@@ -1053,11 +1158,19 @@ function somarFinanceiroPeriodo(pedidos, de, ate) {
     bloco.faturamentoCentavos += total;
     bloco.freteCentavos += frete;
     const taxa = taxaMpPedido(pedido);
+    const antecipacao = taxaAntecipacaoPedido(pedido);
+    const grupo = grupoFormaPagamento(pedido.forma_pagamento);
+    const metodo = grupo === "pix" ? bloco.pix : grupo === "cartao" ? bloco.cartao : bloco.outro;
+    somarNoMetodo(metodo, total, taxa, antecipacao);
     if (taxa == null) {
       bloco.semTaxa += 1;
       continue;
     }
+    const ant = antecipacao || 0;
+    bloco.faturamentoComTaxaCentavos += total;
     bloco.taxasMpCentavos += taxa;
+    bloco.taxaAntecipacaoCentavos += ant;
+    bloco.taxaPadraoCentavos += Math.max(0, taxa - ant);
     bloco.liquidoVelasCentavos += total - frete - taxa;
     const liquidoMp = liquidoMpPedido(pedido);
     if (liquidoMp != null) bloco.liquidoMpCentavos += liquidoMp;
@@ -1130,36 +1243,134 @@ export function notaFinanceiro(bloco) {
   return partes.join(" · ");
 }
 
+/** Taxa efetiva do bloco e se a base exclui pedidos sem taxa registrada. */
+export function taxaEfetivaDoBloco(bloco) {
+  if (!bloco) return { texto: "", parcial: false };
+  const texto = formatarTaxaEfetiva(bloco.taxasMpCentavos, bloco.faturamentoComTaxaCentavos);
+  return { texto, parcial: Boolean(bloco.semTaxa) };
+}
+
+/** Linha enxuta Pix vs. Cartão para o resumo do período. */
+export function notaMetodosPagamento(bloco) {
+  if (!bloco) return "";
+  const partes = [];
+  for (const item of [
+    { chave: "pix", rotulo: "Pix", metodo: bloco.pix },
+    { chave: "cartao", rotulo: "Cartão", metodo: bloco.cartao },
+  ]) {
+    const metodo = item.metodo;
+    if (!metodo || !metodo.pedidos) continue;
+    const n = metodo.pedidos;
+    const qtd = n + (n === 1 ? " ped." : " ped.");
+    const efetiva = formatarTaxaEfetiva(metodo.taxasMpCentavos, metodo.faturamentoComTaxaCentavos);
+    const taxas = metodo.faturamentoComTaxaCentavos > 0 || metodo.taxasMpCentavos > 0
+      ? formatarPreco(metodo.taxasMpCentavos).replace(/\s/g, " ")
+      : "sem taxa";
+    partes.push(
+      item.rotulo + " " + qtd
+        + " · taxas " + taxas
+        + (efetiva ? " · " + efetiva : ""),
+    );
+  }
+  return partes.join(" · ");
+}
+
+function diaFinanceiroVazio() {
+  return {
+    liquidoVelas: 0,
+    freteCentavos: 0,
+    taxasMpCentavos: 0,
+    taxaPadraoCentavos: 0,
+    taxaAntecipacaoCentavos: 0,
+    faturamentoComTaxaCentavos: 0,
+    semTaxa: 0,
+  };
+}
+
 export function serieVendas(pedidos, de, ate, metrica) {
   const dias = listarDias(de, ate);
   const valores = new Map(dias.map((dia) => [dia, 0]));
   const reais = new Map(dias.map((dia) => [dia, 0]));
+  const financeiros = new Map(dias.map((dia) => [dia, diaFinanceiroVazio()]));
   const modo = metrica === METRICA_PEDIDOS || metrica === METRICA_VELAS ? metrica : METRICA_REAIS;
   for (const pedido of pedidos || []) {
     if (!pedidoContaVenda(pedido)) continue;
     const dia = diaSp(dataVenda(pedido));
     if (!valores.has(dia)) continue;
-    reais.set(dia, reais.get(dia) + (pedido.total_centavos || 0));
-    let parcela = pedido.total_centavos || 0;
+    const total = pedido.total_centavos || 0;
+    const frete = pedido.frete_centavos || 0;
+    reais.set(dia, reais.get(dia) + total);
+    let parcela = total;
     if (modo === METRICA_PEDIDOS) parcela = 1;
     if (modo === METRICA_VELAS) parcela = qtdVelasPedido(pedido);
     valores.set(dia, valores.get(dia) + parcela);
+
+    const fin = financeiros.get(dia);
+    fin.freteCentavos += frete;
+    const taxa = taxaMpPedido(pedido);
+    if (taxa == null) {
+      fin.semTaxa += 1;
+      continue;
+    }
+    const ant = taxaAntecipacaoPedido(pedido) || 0;
+    fin.faturamentoComTaxaCentavos += total;
+    fin.taxasMpCentavos += taxa;
+    fin.taxaAntecipacaoCentavos += ant;
+    fin.taxaPadraoCentavos += Math.max(0, taxa - ant);
+    fin.liquidoVelas += total - frete - taxa;
   }
   let acumulado = 0;
   let totalReais = 0;
+  let totalLiquidoVelas = 0;
   const pontos = dias.map((dia) => {
     const doDia = valores.get(dia);
     const reaisDoDia = reais.get(dia);
+    const fin = financeiros.get(dia);
     acumulado += doDia;
     totalReais += reaisDoDia;
+    totalLiquidoVelas += fin.liquidoVelas;
     return {
       dia,
       valor: doDia,
       reais: reaisDoDia,
       acumulado,
+      liquidoVelas: fin.liquidoVelas,
+      freteCentavos: fin.freteCentavos,
+      taxasMpCentavos: fin.taxasMpCentavos,
+      taxaPadraoCentavos: fin.taxaPadraoCentavos,
+      taxaAntecipacaoCentavos: fin.taxaAntecipacaoCentavos,
+      faturamentoComTaxaCentavos: fin.faturamentoComTaxaCentavos,
+      semTaxa: fin.semTaxa,
     };
   });
-  return { de, ate, metrica: modo, pontos, totalReais };
+  return { de, ate, metrica: modo, pontos, totalReais, totalLiquidoVelas };
+}
+
+/** Quebra financeira de um ponto do gráfico (dia), para tooltip. */
+export function detalheFinanceiroPonto(ponto) {
+  if (!ponto) {
+    return {
+      brutoCentavos: 0,
+      freteCentavos: 0,
+      taxasMpCentavos: 0,
+      taxaPadraoCentavos: 0,
+      taxaAntecipacaoCentavos: 0,
+      liquidoVelasCentavos: 0,
+      semTaxa: 0,
+      temAntecipacao: false,
+    };
+  }
+  const antecipacao = ponto.taxaAntecipacaoCentavos || 0;
+  return {
+    brutoCentavos: ponto.reais != null ? ponto.reais : (ponto.valor || 0),
+    freteCentavos: ponto.freteCentavos || 0,
+    taxasMpCentavos: ponto.taxasMpCentavos || 0,
+    taxaPadraoCentavos: ponto.taxaPadraoCentavos || 0,
+    taxaAntecipacaoCentavos: antecipacao,
+    liquidoVelasCentavos: ponto.liquidoVelas || 0,
+    semTaxa: ponto.semTaxa || 0,
+    temAntecipacao: antecipacao > 0,
+  };
 }
 
 export function descreverPonto(ponto, metrica) {
@@ -1173,7 +1384,10 @@ export function descreverPonto(ponto, metrica) {
     const n = ponto.valor || 0;
     return dia + " · " + n + (n === 1 ? " vela" : " velas");
   }
-  return dia + " · " + formatarPreco(ponto.valor || 0);
+  const bruto = formatarPreco(ponto.valor || 0);
+  if (ponto.liquidoVelas == null) return dia + " · bruto " + bruto;
+  const liquido = formatarPreco(ponto.liquidoVelas || 0);
+  return dia + " · bruto " + bruto + " · líquido " + liquido;
 }
 
 export function juntarEstoque(produtos, linhas, paraEmbalar) {
@@ -1727,8 +1941,17 @@ async function buscarListaPedidos(config, accessToken, fetchImpl, signal, extras
 
   let resposta = await tentar(SELECT_PEDIDOS);
   if (!resposta.ok && !resposta.rede && !resposta.abortado
+      && selectPedidosPareceSemAntecipacao(resposta.status, resposta.body)) {
+    resposta = await tentar(SELECT_PEDIDOS_SEM_ANTECIPACAO);
+  }
+  if (!resposta.ok && !resposta.rede && !resposta.abortado
       && selectPedidosPareceSemCupom(resposta.status, resposta.body)) {
     resposta = await tentar(SELECT_PEDIDOS_SEM_CUPOM);
+  }
+  if (!resposta.ok && !resposta.rede && !resposta.abortado
+      && (selectPedidosPareceSemAntecipacao(resposta.status, resposta.body)
+        || selectPedidosPareceSemCupom(resposta.status, resposta.body))) {
+    resposta = await tentar(SELECT_PEDIDOS_BASE);
   }
   if (!resposta.ok) return resposta;
   return { ok: true, linhas: resposta.linhas.map(normalizarPedido).filter(Boolean) };

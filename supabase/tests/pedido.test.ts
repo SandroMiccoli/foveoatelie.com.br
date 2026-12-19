@@ -228,6 +228,7 @@ test("financeiro do pagamento inclui fee_details e financed_advance_fee", () => 
   const fin = financeiroDoPagamento(pagamento);
   assert.equal(fin.taxaCentavos, 962);
   assert.equal(fin.liquidoCentavos, 18370);
+  assert.equal(fin.antecipacaoCentavos, 481);
   assert.equal(fin.formaPagamento, "Cartão de crédito");
   assert.ok(fin.liberacaoEm);
   assert.equal(financeiroTemDados(fin), true);
@@ -242,6 +243,7 @@ test("financeiro do pagamento inclui fee_details e financed_advance_fee", () => 
   });
   assert.equal(semLiquido.taxaCentavos, 962);
   assert.equal(semLiquido.liquidoCentavos, null);
+  assert.equal(semLiquido.antecipacaoCentavos, 481);
 
   // Taxa só em fee_details (sem antecipação).
   const soFee = financeiroDoPagamento({
@@ -251,6 +253,7 @@ test("financeiro do pagamento inclui fee_details e financed_advance_fee", () => 
   });
   assert.equal(soFee.taxaCentavos, 350);
   assert.equal(soFee.liquidoCentavos, 9650);
+  assert.equal(soFee.antecipacaoCentavos, 0);
 
   // fee_payer = payer não reduz o vendedor na soma; líquido ainda manda.
   const payerFee = financeiroDoPagamento({

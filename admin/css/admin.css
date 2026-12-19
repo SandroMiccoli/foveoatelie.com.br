@@ -1742,6 +1742,40 @@ td[data-campo="total"] {
   color: var(--copper);
 }
 
+.numero-meta {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--paper-dim);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.numero-meta-rotulo {
+  display: inline;
+  margin-right: 0.35rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 500;
+  font-size: 0.68rem;
+}
+
+.numero-meta-valor {
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.numero-meta-taxas,
+.numero-meta-metodos {
+  margin-top: 0.25rem;
+}
+
+.numero-meta-sutil {
+  margin-top: 0.2rem;
+  font-size: 0.68rem;
+  opacity: 0.9;
+}
+
 .colecao-nome {
   margin: 1.15rem 0 0;
   color: var(--paper-dim);
@@ -1907,6 +1941,7 @@ td[data-campo="total"] {
 }
 
 .grafico-caixa {
+  position: relative;
   margin-top: 0.85rem;
 }
 
@@ -1938,10 +1973,31 @@ td[data-campo="total"] {
   fill: var(--paper);
 }
 
-.grafico-dia.ativo .grafico-barra,
-.grafico-dia:hover .grafico-barra,
-.grafico-dia:focus-visible .grafico-barra {
+.grafico-barra-bruto {
+  fill: var(--paper);
+  opacity: 0.88;
+}
+
+.grafico-barra-liquido {
   fill: var(--copper);
+}
+
+.grafico-dia.ativo .grafico-barra:not(.grafico-barra-bruto):not(.grafico-barra-liquido),
+.grafico-dia:hover .grafico-barra:not(.grafico-barra-bruto):not(.grafico-barra-liquido),
+.grafico-dia:focus-visible .grafico-barra:not(.grafico-barra-bruto):not(.grafico-barra-liquido) {
+  fill: var(--copper);
+}
+
+.grafico-dia.ativo .grafico-barra-bruto,
+.grafico-dia:hover .grafico-barra-bruto,
+.grafico-dia:focus-visible .grafico-barra-bruto {
+  opacity: 1;
+}
+
+.grafico-dia.ativo .grafico-barra-liquido,
+.grafico-dia:hover .grafico-barra-liquido,
+.grafico-dia:focus-visible .grafico-barra-liquido {
+  fill: var(--copper-press);
 }
 
 .grafico-dia:focus {
@@ -1951,6 +2007,107 @@ td[data-campo="total"] {
 .grafico-dia:focus-visible .grafico-alvo {
   stroke: var(--copper);
   stroke-width: 1.5;
+}
+
+.grafico-legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.1rem;
+  margin: 0 0 0.55rem;
+  padding: 0;
+  list-style: none;
+  color: var(--paper-dim);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.grafico-legenda-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.grafico-legenda-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1px solid var(--line);
+}
+
+.grafico-legenda-swatch.bruto {
+  background: var(--paper);
+}
+
+.grafico-legenda-swatch.liquido {
+  background: var(--copper);
+  border-color: var(--copper);
+}
+
+.grafico-dica {
+  position: absolute;
+  z-index: 5;
+  min-width: 11.5rem;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.grafico-dica[hidden] {
+  display: none;
+}
+
+.grafico-dica-titulo {
+  margin: 0 0 0.45rem;
+  color: var(--paper-dim);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.grafico-dica-lista {
+  margin: 0;
+}
+
+.grafico-dica-lista > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.2rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.grafico-dica-lista > div:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.grafico-dica-lista dt {
+  margin: 0;
+  color: var(--paper-dim);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.grafico-dica-lista dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.grafico-dica-nota {
+  margin: 0.45rem 0 0;
+  color: var(--paper-dim);
+  font-size: 0.7rem;
+  line-height: 1.35;
 }
 
 .grafico-linha {

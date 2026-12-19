@@ -77,9 +77,16 @@ import {
   podeAvancarMes,
   resumoInicio,
   taxaMpPedido,
+  taxaAntecipacaoPedido,
+  taxaPadraoPedido,
   liquidoVelasPedido,
   liquidoMpPedido,
+  formatarTaxaEfetiva,
+  grupoFormaPagamento,
+  detalheFinanceiroPonto,
   notaFinanceiro,
+  notaMetodosPagamento,
+  taxaEfetivaDoBloco,
   rotuloMovimento,
   textoParaQuem,
   validarSaida,
@@ -711,13 +718,23 @@ test("o menu lateral no computador recolhe e fixa o estado", async () => {
 test("detalhe do pedido e início falam em valor líquido e taxas MP", async () => {
   const app = await readFile(new URL("../admin/js/app.mjs", import.meta.url), "utf8");
   const telas = await readFile(new URL("../admin/js/telas.mjs", import.meta.url), "utf8");
+  const css = await readFile(new URL("../admin/css/admin.css", import.meta.url), "utf8");
   assert.match(app, /Valor líquido/);
   assert.match(app, /Líquido recebido do MP/);
   assert.match(app, /taxaMpPedido/);
+  assert.match(app, /taxaAntecipacaoPedido/);
   assert.match(app, /liquidoVelasPedido/);
+  assert.match(app, /mostrarDicaGrafico/);
   assert.match(telas, /Faturamento total/);
   assert.match(telas, /cartaoFinanceiro/);
   assert.match(telas, /notaFinanceiro/);
+  assert.match(telas, /Taxa MP efetiva/);
+  assert.match(telas, /grafico-barra-bruto/);
+  assert.match(telas, /grafico-barra-liquido/);
+  assert.match(telas, /grafico-dica/);
+  assert.match(telas, /Líquido das velas/);
+  assert.match(css, /\.grafico-barra-liquido/);
+  assert.match(css, /\.grafico-dica/);
   assert.doesNotMatch(telas, /Vendas da semana/);
   assert.doesNotMatch(telas, /Vendas do mês/);
 });
@@ -814,11 +831,15 @@ test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas
     frete_centavos: 4332,
     total_centavos: 19332,
     mp_taxa_centavos: 962,
+    mp_taxa_antecipacao_centavos: 481,
     mp_liquido_centavos: 18370,
+    forma_pagamento: "Cartão de crédito",
     pago_em: "2026-12-17T12:00:00.000Z",
     created_at: "2026-12-17T11:00:00.000Z",
   });
   assert.equal(taxaMpPedido(pago), 962);
+  assert.equal(taxaAntecipacaoPedido(pago), 481);
+  assert.equal(taxaPadraoPedido(pago), 481);
   assert.equal(liquidoMpPedido(pago), 18370);
   assert.equal(liquidoVelasPedido(pago), 14038);
 
@@ -834,6 +855,7 @@ test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas
   });
   assert.equal(taxaMpPedido(semTaxa), null);
   assert.equal(liquidoVelasPedido(semTaxa), null);
+  assert.equal(taxaAntecipacaoPedido(semTaxa), null);
 
   const manual = pedidoFixture({
     id: "manual",
@@ -841,10 +863,12 @@ test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas
     status: "pago",
     frete_centavos: 0,
     total_centavos: 6000,
+    forma_pagamento: "Pix direto",
     pago_em: "2026-12-15T12:00:00.000Z",
     created_at: "2026-12-15T11:00:00.000Z",
   });
   assert.equal(taxaMpPedido(manual), 0);
+  assert.equal(taxaAntecipacaoPedido(manual), 0);
   assert.equal(liquidoVelasPedido(manual), 6000);
   assert.equal(liquidoMpPedido(manual), 6000);
 
@@ -871,6 +895,9 @@ test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas
   assert.equal(resumo.mes.faturamentoCentavos, 19332 + 10000 + 6000);
   assert.equal(resumo.mes.freteCentavos, 4332 + 2000);
   assert.equal(resumo.mes.taxasMpCentavos, 962);
+  assert.equal(resumo.mes.taxaAntecipacaoCentavos, 481);
+  assert.equal(resumo.mes.taxaPadraoCentavos, 481);
+  assert.equal(resumo.mes.faturamentoComTaxaCentavos, 19332 + 6000);
   assert.equal(resumo.mes.liquidoVelasCentavos, 14038 + 6000);
   assert.equal(resumo.mes.liquidoMpCentavos, 18370 + 6000);
   assert.equal(resumo.mes.semTaxa, 1);
@@ -885,6 +912,74 @@ test("resumo financeiro separa faturamento, frete, taxas MP e líquido das velas
     liquidoMpCentavos: 18370,
     semTaxa: 0,
   }), /líquido/);
+
+  const efetiva = taxaEfetivaDoBloco(resumo.mes);
+  assert.equal(efetiva.parcial, true);
+  assert.equal(efetiva.texto, formatarTaxaEfetiva(962, 19332 + 6000));
+  assert.match(efetiva.texto, /%/);
+  assert.equal(resumo.mes.cartao.pedidos, 1);
+  assert.equal(resumo.mes.pix.pedidos, 1);
+  assert.match(notaMetodosPagamento(resumo.mes), /Pix/);
+  assert.match(notaMetodosPagamento(resumo.mes), /Cartão/);
+});
+
+test("taxa efetiva e Pix vs Cartão usam só a base com taxa registrada", () => {
+  assert.equal(grupoFormaPagamento("Pix"), "pix");
+  assert.equal(grupoFormaPagamento("Pix direto"), "pix");
+  assert.equal(grupoFormaPagamento("Cartão de crédito"), "cartao");
+  assert.equal(grupoFormaPagamento("Cartão maquininha"), "cartao");
+  assert.equal(grupoFormaPagamento("Dinheiro"), "outro");
+  assert.equal(formatarTaxaEfetiva(498, 10000), "4,98%");
+  assert.equal(formatarTaxaEfetiva(0, 0), "");
+
+  const agora = new Date("2026-12-18T15:00:00.000Z");
+  const pix = pedidoFixture({
+    id: "pix",
+    status: "pago",
+    total_centavos: 10000,
+    frete_centavos: 0,
+    mp_taxa_centavos: 99,
+    mp_taxa_antecipacao_centavos: 0,
+    forma_pagamento: "Pix",
+    pago_em: "2026-12-18T12:00:00.000Z",
+    created_at: "2026-12-18T11:00:00.000Z",
+  });
+  const cartao = pedidoFixture({
+    id: "cartao",
+    status: "pago",
+    total_centavos: 20000,
+    frete_centavos: 1000,
+    mp_taxa_centavos: 1000,
+    mp_taxa_antecipacao_centavos: 400,
+    forma_pagamento: "Cartão de crédito",
+    pago_em: "2026-12-17T12:00:00.000Z",
+    created_at: "2026-12-17T11:00:00.000Z",
+  });
+  const legado = pedidoFixture({
+    id: "legado",
+    status: "pago",
+    total_centavos: 5000,
+    mp_taxa_centavos: null,
+    forma_pagamento: "Pix",
+    pago_em: "2026-12-16T12:00:00.000Z",
+    created_at: "2026-12-16T11:00:00.000Z",
+  });
+  const resumo = resumoInicio([pix, cartao, legado], agora);
+  assert.equal(resumo.semana.taxasMpCentavos, 99 + 1000);
+  assert.equal(resumo.semana.taxaAntecipacaoCentavos, 400);
+  assert.equal(resumo.semana.taxaPadraoCentavos, 99 + 600);
+  assert.equal(resumo.semana.faturamentoComTaxaCentavos, 10000 + 20000);
+  assert.equal(resumo.semana.semTaxa, 1);
+  assert.equal(taxaEfetivaDoBloco(resumo.semana).texto, formatarTaxaEfetiva(1099, 30000));
+  assert.equal(resumo.semana.pix.pedidos, 2);
+  assert.equal(resumo.semana.pix.taxasMpCentavos, 99);
+  assert.equal(resumo.semana.pix.faturamentoComTaxaCentavos, 10000);
+  assert.equal(resumo.semana.cartao.pedidos, 1);
+  assert.equal(resumo.semana.cartao.taxasMpCentavos, 1000);
+  assert.equal(
+    formatarTaxaEfetiva(resumo.semana.cartao.taxasMpCentavos, resumo.semana.cartao.faturamentoComTaxaCentavos),
+    "5,00%",
+  );
 });
 
 test("gráfico do mês soma reais, pedidos e velas, e o acumulado ignora teste", () => {
@@ -949,6 +1044,67 @@ test("gráfico do mês soma reais, pedidos e velas, e o acumulado ignora teste",
   assert.equal(reais.metrica, METRICA_REAIS);
   assert.equal(contagem.metrica, METRICA_PEDIDOS);
   assert.equal(velas.metrica, METRICA_VELAS);
+});
+
+test("série de faturamento traz bruto e líquido por dia, com legado sem taxa", () => {
+  const pedidos = [
+    pedidoFixture({
+      id: "com-taxa",
+      status: "pago",
+      total_centavos: 19332,
+      frete_centavos: 4332,
+      mp_taxa_centavos: 962,
+      mp_taxa_antecipacao_centavos: 481,
+      mp_liquido_centavos: 18370,
+      forma_pagamento: "Cartão de crédito",
+      pago_em: "2026-12-17T12:00:00.000Z",
+      created_at: "2026-12-17T11:00:00.000Z",
+    }),
+    pedidoFixture({
+      id: "legado",
+      status: "pago",
+      total_centavos: 10000,
+      frete_centavos: 2000,
+      mp_taxa_centavos: null,
+      mp_liquido_centavos: null,
+      pago_em: "2026-12-17T15:00:00.000Z",
+      created_at: "2026-12-17T14:00:00.000Z",
+    }),
+    pedidoFixture({
+      id: "pix",
+      status: "pago",
+      total_centavos: 8900,
+      frete_centavos: 0,
+      mp_taxa_centavos: 89,
+      mp_taxa_antecipacao_centavos: 0,
+      forma_pagamento: "Pix",
+      pago_em: "2026-12-18T12:00:00.000Z",
+      created_at: "2026-12-18T11:00:00.000Z",
+    }),
+  ];
+
+  const serie = serieVendas(pedidos, "2026-12-17", "2026-12-18", METRICA_REAIS);
+  const dia17 = serie.pontos.find((ponto) => ponto.dia === "2026-12-17");
+  const dia18 = serie.pontos.find((ponto) => ponto.dia === "2026-12-18");
+  assert.equal(dia17.valor, 19332 + 10000);
+  assert.equal(dia17.reais, 19332 + 10000);
+  assert.equal(dia17.liquidoVelas, 14038);
+  assert.equal(dia17.freteCentavos, 4332 + 2000);
+  assert.equal(dia17.taxasMpCentavos, 962);
+  assert.equal(dia17.taxaAntecipacaoCentavos, 481);
+  assert.equal(dia17.taxaPadraoCentavos, 481);
+  assert.equal(dia17.semTaxa, 1);
+  assert.equal(dia18.valor, 8900);
+  assert.equal(dia18.liquidoVelas, 8811);
+  assert.equal(dia18.semTaxa, 0);
+  assert.equal(serie.totalReais, 19332 + 10000 + 8900);
+  assert.equal(serie.totalLiquidoVelas, 14038 + 8811);
+
+  const det = detalheFinanceiroPonto(dia17);
+  assert.equal(det.brutoCentavos, 29332);
+  assert.equal(det.liquidoVelasCentavos, 14038);
+  assert.equal(det.temAntecipacao, true);
+  assert.equal(det.semTaxa, 1);
 });
 
 test("o acumulado do gráfico acompanha a métrica escolhida", async () => {

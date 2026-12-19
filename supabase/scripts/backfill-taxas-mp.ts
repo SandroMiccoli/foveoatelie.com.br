@@ -1,6 +1,7 @@
 #!/usr/bin/env -S deno run --allow-env --allow-net
-// Preenche mp_taxa_centavos / mp_liquido_centavos / mp_liberacao_em / forma_pagamento
-// nos pedidos pagos do site que ainda não têm taxa. Idempotente.
+// Preenche mp_taxa_centavos / mp_taxa_antecipacao_centavos / mp_liquido_centavos /
+// mp_liberacao_em / forma_pagamento nos pedidos pagos do site que ainda não
+// têm taxa ou antecipação. Idempotente.
 //
 // Uso (na máquina do Sandro, com os secrets do projeto):
 //
@@ -9,9 +10,9 @@
 //   export MERCADO_PAGO_ACCESS_TOKEN=...
 //   deno run --allow-env --allow-net supabase/scripts/backfill-taxas-mp.ts
 //
-// Requer a migration 20261217200000_mp_taxas_financeiro.sql já aplicada
-// (RPC salvar_financeiro_mp). Não inventa taxa: só grava o que a API do
-// Mercado Pago devolver.
+// Requer as migrations 20261217200000_mp_taxas_financeiro.sql e
+// 20261219120000_mp_taxa_antecipacao.sql. Não inventa taxa: só grava o que a
+// API do Mercado Pago devolver.
 
 import {
   financeiroDoPagamento,
@@ -33,6 +34,7 @@ type PedidoRow = {
   mp_order_id: string | null;
   mp_payment_id: string | null;
   mp_taxa_centavos: number | null;
+  mp_taxa_antecipacao_centavos: number | null;
 };
 
 async function main() {
@@ -44,8 +46,8 @@ async function main() {
     Deno.exit(1);
   }
 
-  const pedidos = await listarSemTaxa(url, key);
-  console.log(`Pedidos site pagos sem taxa: ${pedidos.length}`);
+  const pedidos = await listarPendentesFinanceiro(url, key);
+  console.log(`Pedidos site pagos sem taxa ou sem antecipação: ${pedidos.length}`);
   let ok = 0;
   let pulados = 0;
   let falhas = 0;
@@ -75,6 +77,7 @@ async function main() {
           || (typeof pagamento.id === "string" || typeof pagamento.id === "number"
             ? String(pagamento.id)
             : null),
+        p_mp_taxa_antecipacao_centavos: fin.antecipacaoCentavos,
       });
       if (!salvo || salvo.ok !== true) {
         console.error(`#${rotulo}: RPC`, salvo);
@@ -82,7 +85,7 @@ async function main() {
         continue;
       }
       console.log(
-        `#${rotulo}: taxa=${fin.taxaCentavos} líquido=${fin.liquidoCentavos} forma=${fin.formaPagamento ?? "-"}`,
+        `#${rotulo}: taxa=${fin.taxaCentavos} antecipação=${fin.antecipacaoCentavos} líquido=${fin.liquidoCentavos} forma=${fin.formaPagamento ?? "-"}`,
       );
       ok += 1;
     } catch (err) {
@@ -95,16 +98,30 @@ async function main() {
   if (falhas > 0) Deno.exit(1);
 }
 
-async function listarSemTaxa(url: string, key: string): Promise<PedidoRow[]> {
+async function listarPendentesFinanceiro(url: string, key: string): Promise<PedidoRow[]> {
+  const semTaxa = await listarPedidosFiltro(url, key, { mp_taxa_centavos: "is.null" });
+  const semAntecipacao = await listarPedidosFiltro(url, key, {
+    mp_taxa_antecipacao_centavos: "is.null",
+  });
+  const porId = new Map<string, PedidoRow>();
+  for (const ped of [...semTaxa, ...semAntecipacao]) porId.set(ped.id, ped);
+  return [...porId.values()];
+}
+
+async function listarPedidosFiltro(
+  url: string,
+  key: string,
+  extra: Record<string, string>,
+): Promise<PedidoRow[]> {
   const filtroStatus = STATUS_PAGO.map((s) => `"${s}"`).join(",");
   const qs = new URLSearchParams({
-    select: "id,codigo,mp_order_id,mp_payment_id,mp_taxa_centavos",
+    select: "id,codigo,mp_order_id,mp_payment_id,mp_taxa_centavos,mp_taxa_antecipacao_centavos",
     status: `in.(${filtroStatus})`,
-    mp_taxa_centavos: "is.null",
     teste: "eq.false",
     or: "(origem.is.null,origem.eq.site)",
     order: "pago_em.asc",
     limit: "200",
+    ...extra,
   });
   const res = await fetch(`${url}/rest/v1/pedidos?${qs}`, {
     headers: {

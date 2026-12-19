@@ -53,14 +53,15 @@ O POST leva `{"evento":"pedido_pago","pedido_id":"<uuid>","codigo":"261119005"}`
 
 ## Taxas e líquido do Mercado Pago
 
-A migration `20261217200000_mp_taxas_financeiro.sql` cria `salvar_financeiro_mp`. O webhook e a consulta, depois de `aplicar_retorno_mp`, buscam o pagamento (`GET /v1/payments` ou search por `external_reference`) e gravam:
+A migration `20261217200000_mp_taxas_financeiro.sql` cria `salvar_financeiro_mp`. A migration `20261219120000_mp_taxa_antecipacao.sql` adiciona `mp_taxa_antecipacao_centavos`. O webhook e a consulta, depois de `aplicar_retorno_mp`, buscam o pagamento (`GET /v1/payments` ou search por `external_reference`) e gravam:
 
 - `mp_taxa_centavos`: taxa total (fee_details + charges como `financed_advance_fee`, ou bruto − `net_received_amount`)
+- `mp_taxa_antecipacao_centavos`: só `financed_advance_fee` (antecipação)
 - `mp_liquido_centavos`: `transaction_details.net_received_amount`
 - `mp_liberacao_em`: `money_release_date`
 - `forma_pagamento`: tipo legível (Pix, cartão, etc.)
 
-Ordem: **rodar a migration no SQL editor antes** de redeployar as funções. Pedidos pagos antigos sem taxa ficam com `mp_taxa_centavos` nulo (o painel mostra líquido parcial, sem inventar taxa). Para preencher:
+Ordem: **rodar as migrations no SQL editor antes** de redeployar as funções. Pedidos pagos antigos sem taxa ficam com `mp_taxa_centavos` nulo (o painel mostra líquido parcial, sem inventar taxa). Sem antecipação salva, o painel trata a taxa toda como padrão até o backfill. Para preencher:
 
 ```bash
 export SUPABASE_URL=https://bbksditqlgdjftwowtje.supabase.co
