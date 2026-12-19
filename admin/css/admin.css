@@ -1664,9 +1664,13 @@ td[data-campo="total"] {
 
 .numeros {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
   margin-top: 1.5rem;
   border-top: 1px solid var(--line);
+}
+
+.numero-financeiro .numero-valor {
+  white-space: normal;
 }
 
 .numero {
@@ -1704,6 +1708,38 @@ td[data-campo="total"] {
   color: var(--paper-dim);
   font-size: 0.75rem;
   line-height: 1.35;
+}
+
+.numero-subrotulo {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--paper-dim);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+}
+
+.numero-liquido {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  margin-top: 0.55rem;
+}
+
+.numero-liquido-rotulo {
+  color: var(--paper-dim);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.numero-liquido-valor {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--copper);
 }
 
 .colecao-nome {

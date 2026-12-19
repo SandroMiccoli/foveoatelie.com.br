@@ -36,6 +36,150 @@ export function reaisParaCentavos(valor: unknown): number | null {
   return Math.round(numero * 100);
 }
 
+/** Taxa, líquido e liberação lidos do pagamento do Mercado Pago. */
+export type FinanceiroMp = {
+  taxaCentavos: number | null;
+  liquidoCentavos: number | null;
+  liberacaoEm: string | null;
+  formaPagamento: string | null;
+};
+
+const FORMAS_MP: Record<string, string> = {
+  credit_card: "Cartão de crédito",
+  debit_card: "Cartão de débito",
+  prepaid_card: "Cartão pré-pago",
+  ticket: "Boleto",
+  bank_transfer: "Transferência",
+  account_money: "Saldo Mercado Pago",
+  digital_currency: "Moeda digital",
+  digital_wallet: "Carteira digital",
+};
+
+/** Forma legível a partir de payment_type_id / payment_method_id (Payments) ou payment_method (Orders). */
+export function formaPagamentoMp(pagamento: Record<string, unknown>): string | null {
+  const methodObj = pagamento.payment_method && typeof pagamento.payment_method === "object"
+    ? pagamento.payment_method as { id?: unknown; type?: unknown }
+    : null;
+  const methodId = String(
+    pagamento.payment_method_id
+      ?? methodObj?.id
+      ?? "",
+  ).trim().toLowerCase();
+  const typeId = String(
+    pagamento.payment_type_id
+      ?? methodObj?.type
+      ?? "",
+  ).trim().toLowerCase();
+  if (methodId === "pix" || (typeId === "bank_transfer" && methodId.includes("pix"))) return "Pix";
+  if (typeId && FORMAS_MP[typeId]) {
+    if (typeId === "bank_transfer" && methodId === "pix") return "Pix";
+    return FORMAS_MP[typeId];
+  }
+  if (methodId === "pix") return "Pix";
+  if (methodId) return methodId.slice(0, 40);
+  if (typeId) return typeId.slice(0, 40);
+  return null;
+}
+
+function somarFeeDetails(fees: unknown): number {
+  if (!Array.isArray(fees)) return 0;
+  let soma = 0;
+  for (const fee of fees) {
+    if (!fee || typeof fee !== "object") continue;
+    const row = fee as { amount?: unknown; fee_payer?: unknown };
+    const payer = String(row.fee_payer ?? "collector").trim().toLowerCase();
+    // Taxa paga pelo comprador não reduz o líquido do vendedor.
+    if (payer === "payer") continue;
+    const centavos = reaisParaCentavos(row.amount);
+    if (centavos == null) continue;
+    soma += centavos;
+  }
+  return soma;
+}
+
+function somarChargesFee(charges: unknown): number {
+  if (!Array.isArray(charges)) return 0;
+  let soma = 0;
+  for (const charge of charges) {
+    if (!charge || typeof charge !== "object") continue;
+    const row = charge as {
+      name?: unknown;
+      type?: unknown;
+      amount?: unknown;
+      amounts?: { original?: unknown };
+    };
+    const name = String(row.name ?? "").trim().toLowerCase();
+    const type = String(row.type ?? "").trim().toLowerCase();
+    // Antecipação (financed_advance_fee) e outras fees do charges_details
+    // não entram em fee_details, mas saem do líquido do vendedor.
+    const eFee = type === "fee" || name.includes("fee") || name.includes("financing")
+      || name === "financed_advance_fee";
+    if (!eFee) continue;
+    const original = row.amounts && typeof row.amounts === "object"
+      ? row.amounts.original
+      : row.amount;
+    const centavos = reaisParaCentavos(original);
+    if (centavos == null) continue;
+    soma += centavos;
+  }
+  return soma;
+}
+
+function isoLiberacao(valor: unknown): string | null {
+  if (typeof valor !== "string") return null;
+  const texto = valor.trim();
+  if (!texto) return null;
+  const ms = Date.parse(texto);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+/**
+ * Extrai taxa e líquido de um pagamento do Mercado Pago.
+ * Fonte de verdade do líquido: transaction_details.net_received_amount.
+ * A taxa inclui fee_details e charges como financed_advance_fee; quando o
+ * líquido existe, prefere bruto − líquido (cobre antecipação omitida em fee_details).
+ */
+export function financeiroDoPagamento(pagamento: Record<string, unknown> | null | undefined): FinanceiroMp {
+  if (!pagamento || typeof pagamento !== "object") {
+    return { taxaCentavos: null, liquidoCentavos: null, liberacaoEm: null, formaPagamento: null };
+  }
+  const tx = pagamento.transaction_details && typeof pagamento.transaction_details === "object"
+    ? pagamento.transaction_details as Record<string, unknown>
+    : null;
+  const liquidoCentavos = reaisParaCentavos(tx?.net_received_amount);
+  const brutoCentavos = reaisParaCentavos(pagamento.transaction_amount);
+  const fees = somarFeeDetails(pagamento.fee_details);
+  const charges = somarChargesFee(pagamento.charges_details);
+  const taxaSomada = fees + charges;
+
+  let taxaCentavos: number | null = null;
+  if (liquidoCentavos != null && brutoCentavos != null && brutoCentavos >= liquidoCentavos) {
+    taxaCentavos = brutoCentavos - liquidoCentavos;
+  } else if (taxaSomada > 0) {
+    taxaCentavos = taxaSomada;
+  } else if (liquidoCentavos != null && brutoCentavos != null) {
+    taxaCentavos = Math.max(0, brutoCentavos - liquidoCentavos);
+  }
+
+  // Se só há líquido, sem bruto: ainda gravamos o líquido; taxa fica da soma se houver.
+  if (taxaCentavos == null && taxaSomada > 0) taxaCentavos = taxaSomada;
+
+  return {
+    taxaCentavos,
+    liquidoCentavos,
+    liberacaoEm: isoLiberacao(pagamento.money_release_date),
+    formaPagamento: formaPagamentoMp(pagamento),
+  };
+}
+
+export function financeiroTemDados(fin: FinanceiroMp): boolean {
+  return fin.taxaCentavos != null
+    || fin.liquidoCentavos != null
+    || Boolean(fin.liberacaoEm)
+    || Boolean(fin.formaPagamento);
+}
+
 export function itensPagamento(
   linhas: LinhaProduto[],
   produtoCentavos: number,
